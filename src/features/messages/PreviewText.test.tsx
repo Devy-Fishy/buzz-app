@@ -237,6 +237,81 @@ it("resolves edited links and cuts snippets at saved label offsets", () => {
   expect(cut).toHaveTextContent("…ormer Name and @O…");
 });
 
+it("keeps unloaded profile links plain and falls back to the key once unnamed", () => {
+  const content = `[@Alice](${profileTarget(stranger)}) check`;
+  const full = plainText(content);
+  let loaded = new Map<string, Profile>();
+  let unnamed = new Set<string>();
+  let revision = 0;
+  const listeners = new Set<() => void>();
+  const subscribe = (fn: () => void) => {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  };
+  const liveSession = {
+    viewer,
+    names: {
+      snapshot: () => revision,
+      subscribe,
+      resolve: (id: string, fallback: string) => {
+        const profile = loaded.get(id);
+        return profile && !profile.nameIsFallback ? profile.name : fallback;
+      },
+    },
+    profiles: { subscribe, snapshot: () => loaded, unnamed: () => unnamed },
+    channels: { list: () => list, subscribeList: () => () => {} },
+  } as unknown as RelaySession;
+  const { container } = render(
+    <PreviewText
+      text={full}
+      full={full}
+      mentions={{ content, mentions: [], edited: true }}
+      matches={[1]}
+      session={liveSession}
+      channelId="channel"
+    />,
+  );
+  expect(chips(container)).toEqual([]);
+  expect(container.querySelector("mark")).toHaveTextContent("A");
+  expect(container).toHaveTextContent("@Alice check");
+  act(() => {
+    unnamed = new Set([stranger]);
+    for (const fn of listeners) fn();
+  });
+  expect(chips(container)).toEqual([stranger.slice(0, 10)]);
+  expect(container).not.toHaveTextContent("Alice");
+  act(() => {
+    unnamed = new Set();
+    loaded = new Map([[stranger, { name: "Bob" } as Profile]]);
+    revision++;
+    for (const fn of listeners) fn();
+  });
+  expect(chips(container)).toEqual(["Bob"]);
+  // Character-reference destinations still resolve through session.names.
+  const encoded = (profileTarget(stranger) ?? "").replace(
+    "nostr:npub1",
+    "&#110;ostr&#58;&#110;pub1",
+  );
+  const encodedBody = `[@Alice](${encoded}) buzz://channel/room`;
+  const disambiguated = {
+    ...liveSession,
+    names: {
+      ...liveSession.names,
+      resolve: (id: string, fallback: string) =>
+        id === stranger ? "Mallory’s Bob" : fallback,
+    },
+  } as unknown as RelaySession;
+  const encodedView = render(
+    <PreviewText
+      text={plainText(encodedBody)}
+      mentions={{ content: encodedBody, mentions: [], edited: true }}
+      session={disambiguated}
+      channelId="channel"
+    />,
+  ).container;
+  expect(chips(encodedView)).toEqual(["Mallory’s Bob"]);
+});
+
 it("keeps the viewer highlight on a thread copy without recipient tags", () => {
   const signed = eventMentions({
     kind: 9,
