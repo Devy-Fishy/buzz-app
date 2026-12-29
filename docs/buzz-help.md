@@ -728,7 +728,9 @@ if that desktop app is up and running.
   Where it's a channel's only owner and you're a member or admin there, you
   become the owner first. If someone else owns the channel too, it just leaves.
   If you're a guest or not in a channel only it owns, or the change is refused,
-  Delete names the channel and keeps the agent, stopped, so you can try again.
+  Delete names the channel and keeps the agent, stopped, so you can try again,
+  or choose Remove from this device anyway to delete its key here and leave it
+  in those channels.
   Removing it from one community works the same way there.
 - **Delete** on a hosted agent archives it, then asks its provider to remove
   it. If the provider can't (for example, it's signed in elsewhere) or an
