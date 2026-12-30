@@ -65,6 +65,7 @@ import {
   type InlineHost,
   placeIn,
   placeLinkedThread,
+  transcriptPanel,
 } from "./placement";
 import {
   openedFromSide,
@@ -1842,7 +1843,7 @@ function ChannelWorkspace({
             }
           : {}),
       ...(inline &&
-      !detail &&
+      (!detail || detail.inline) &&
       (thread?.kind !== "thread" ||
         (thread.channelId === currentId && rootOfTab(thread) !== inline))
         ? {
@@ -2291,6 +2292,7 @@ function ChannelWorkspace({
   });
   const {
     open,
+    retireDetails,
     drawer,
     drawerContext,
     selectedTab,
@@ -2585,17 +2587,16 @@ function ChannelWorkspace({
     if (activityAgent && activityAgent.channelId === currentId) {
       const { transcript } = activityAgent;
       const target = profileActivityViewTarget(activityAgent.agent);
-      const panel = target && panels.resolve(target);
-      if (target && panel) {
+      if (target && panels.resolve(target)) {
         panelTrigger.current = activityAgent.trigger;
         const show = (next: string) => {
           open(
-            {
-              channelId: activityAgent.channelId,
-              ...(transcript?.rootId && { rootId: transcript.rootId }),
-              panel,
-              target: next,
-            },
+            panelOpening(
+              panels,
+              activityAgent.channelId,
+              next,
+              transcript?.rootId,
+            ),
             true,
           );
           return true;
@@ -2683,8 +2684,21 @@ function ChannelWorkspace({
           : null;
       // Record where Back should return before this opening changes tabs.
       tabState.leaveVisit();
+      const target = navigator?.snapshot().entry.target;
+      // Inline opens the thread over this conversation's composer, unless it
+      // already has a tab, which is focused instead: never both.
+      const inline =
+        target?.kind === "conversation" &&
+        placeIn(
+          { kind: "thread" },
+          inlineHost.current,
+          { channelId },
+          hasThreadTab(channelId, threadRootId),
+        ) === "inline";
       // Retire transient details first; selecting the thread is the last word.
-      open(undefined);
+      // Inline leaves the side pane as it is.
+      if (inline) retireDetails();
+      else open(undefined);
       chosenThread.current = undefined;
       // Reply asks for this thread's reply box: no page takes a visit still
       // being offered after it.
@@ -2717,19 +2731,7 @@ function ChannelWorkspace({
         });
         return;
       }
-      const target = navigator?.snapshot().entry.target;
-      // Inline opens the thread over this conversation's composer, unless it
-      // already has a tab, which is focused instead: never both.
-      if (
-        navigator &&
-        target?.kind === "conversation" &&
-        placeIn(
-          { kind: "thread" },
-          inlineHost.current,
-          { channelId },
-          hasThreadTab(channelId, threadRootId),
-        ) === "inline"
-      ) {
+      if (inline) {
         // Reply on a row answers its thread, so a reply the thread's draft
         // was aimed at before is dropped, as a tab's reply request drops it.
         if (intent === "reply")
@@ -2787,6 +2789,7 @@ function ChannelWorkspace({
       queries,
       scope,
       open,
+      retireDetails,
       setSettings,
       threadPane,
       hasThreadTab,
@@ -2865,8 +2868,9 @@ function ChannelWorkspace({
   const closeInline = (rootId: string) => {
     // A visit that names a tab beside the sheet leaves that tab to the side
     // pane's own selection.
+    const entry = navigator?.snapshot().entry;
     const dismissal = inlineDismissal(
-      navigator?.snapshot().entry.target,
+      entry?.target,
       rootId,
       !!routedThread,
       (visits) =>
@@ -2875,7 +2879,19 @@ function ChannelWorkspace({
           inlineLinkNavigation ? [inlineLinkNavigation.entryId] : visits,
         )?.target,
     );
-    if (dismissal) dismissInline(dismissal);
+    if (!entry || !dismissal) return;
+    const { paneShown, side } = tabState.getSelection();
+    // The visit beneath may date from before the transcript moved beside it.
+    if (
+      paneShown &&
+      tabState
+        .getEntries()
+        .some(
+          (item) => panelTabId(item) === side && transcriptPanel(item.panel),
+        )
+    )
+      keepTabForReturn(entry.id, dismissal.fallback, side, "side", true);
+    dismissInline(dismissal);
   };
   // The sheet stays mounted while its address moves from the link's message
   // to the root it read, so the thread isn't read or drawn again.
@@ -3399,7 +3415,7 @@ function ChannelWorkspace({
         // Only the linked thread's sheet names another conversation
         // (`viewChannel`). A tab its link opens is beside the conversation
         // on screen, and so is its visit; the panel acts in the thread's.
-        open(panelBeside(next, shownId), fromThread);
+        open(panelBeside(next, shownId), fromThread, undefined, pane);
         return true;
       }
       return false;
