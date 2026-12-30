@@ -575,10 +575,17 @@ if that desktop app is up and running.
   few communities at a time, so only those alert. Clicking one switches to its
   community.
 - **Search** supports `from:people` (messages people wrote, leaving out agents
-  and workflows; `from:agents` for the reverse), `from:`, `in:#channel`, `in:@person`, `after:`, `before:`,
-  `"exact phrase"` and `-word`; type `?` for the full list, or the start of
-  a filter's name (`fr`, `bef`) and press Tab to add it. `ask:`
-  sends the query to your default agent as a new chat. Search also finds
+  and workflows; `from:agents` for the reverse), `from:`, `to:@person` (your
+  messages in direct messages and group chats with them; `from:@person to:me`
+  finds theirs to you), `in:#channel`,
+  `in:@person`, `is:dm` (direct messages and group chats), `after:`, `before:`,
+  `"exact phrase"` and `-word`; type `?` for the full list, or the start of a
+  filter's name (`fr`, `bef`) and press Tab to add it. A space is fine after
+  `from:`, `to:` and `in:` before an `@name`, and after `in:` before a
+  `#channel` (`from: @name`); write `from:people` and `from:agents` without
+  one. A date that isn't one, such as `after:soon`, or an unknown `is:`, such
+  as `is:saved`, is searched as text, and a note above the results says so.
+  `ask:` sends the query to your default agent as a new chat. Search also finds
   messages this device already received from any letters you remember
   (`dplyrlbk` finds "deploy rollback"), as you type, before the community's
   results arrive. While you search for words, **Sort messages** (the arrows in
