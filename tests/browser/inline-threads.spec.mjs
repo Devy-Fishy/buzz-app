@@ -555,6 +555,57 @@ test.describe("Inline", () => {
       ]);
   });
 
+  test("Move to side panel keeps the reader's place and the New messages line", async ({
+    page,
+    app,
+  }) => {
+    const [root] = roots(app);
+    const replies = Array.from({ length: 12 }, (_, i) =>
+      app.append(
+        "primary",
+        "alpha",
+        `Long reply ${i}. ${filler}`,
+        false,
+        false,
+        root.id,
+        undefined,
+        [],
+        root.created_at + i + 1,
+      ),
+    );
+    await open(page, app, { cold: true });
+    await clickRow(page, viewThread(page, root));
+    const line = (scope) => scope.locator("[data-new-messages-boundary]");
+    const pane = (scope) => scope.locator("[data-message-scroller]");
+    const row = (scope) =>
+      scope.locator(`[data-message-id="${replies[2].id}"]`);
+    const top = async (scope) =>
+      (await row(scope).boundingBox()).y - (await pane(scope).boundingBox()).y;
+    await expect(line(sheet(page))).toBeInViewport();
+    // Read past the line, short of the end. The top row keeps its place; rows
+    // below it shift as text wraps in the narrower panel.
+    await row(sheet(page)).evaluate((element) => {
+      element.scrollIntoView();
+      element.closest("[data-message-scroller]").scrollBy(0, 100);
+    });
+    const before = await top(sheet(page));
+    // The loaded thread moves as it is: nothing reads it again.
+    const reads = () =>
+      app.report.queries.filter(({ filter }) =>
+        [...(filter.ids ?? []), ...(filter["#e"] ?? [])].includes(root.id),
+      ).length;
+    const read = reads();
+    await sheet(page)
+      .getByRole("button", { name: "Move to side panel", exact: true })
+      .click();
+    await expect
+      .poll(async () => Math.abs((await top(side(page))) - before))
+      .toBeLessThan(2);
+    await pane(side(page)).evaluate((element) => element.scrollTo(0, 0));
+    await expect(line(side(page))).toBeInViewport();
+    expect(reads()).toBe(read);
+  });
+
   test("Move inline hands a thread tab and its draft back to the sheet", async ({
     page,
     app,
