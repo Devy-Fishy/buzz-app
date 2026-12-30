@@ -2840,8 +2840,8 @@ export function SearchResults({
         : [[entry.key, `Searching ${entry.title}…`]];
     }),
   );
-  // Enter and Ask wait for a plugin's answer only for a bounded time, though
-  // its group keeps waiting for the answer itself.
+  // Ask waits for a plugin's answer only for a bounded time, though its
+  // group keeps waiting for the answer itself.
   const pluginPending = (supplements?.entries ?? NO_SUPPLEMENTS).some(
     (entry) => {
       if (!(entry.key in pluginsPending)) return false;
@@ -3390,10 +3390,6 @@ export function SearchResults({
         groups={groups}
         sort={chosenSort}
         lead={lead}
-        // Suggestions don't depend on messages, so they never wait.
-        leadPending={
-          !!lead && messagesLeadPending && resultsShown && !typedFilter?.lead
-        }
         onCancelPendingChoice={() => {
           heldPick.current = undefined;
         }}
@@ -3401,10 +3397,9 @@ export function SearchResults({
         highlightEmpty={
           guideOpen || (!scopedChannelId && !query.trim() && unread.length > 0)
         }
-        // Enter before any row, or on search actions alone, waits for a
-        // channel or person row, or for the lookups to settle, rather than
-        // opening a message that lands first. A cold joined list has not yet
-        // started the open-channel lookup.
+        // Until the lookups settle, an action such as Ask doesn't take Enter
+        // from a result about to land. A cold joined list has not yet started
+        // the open-channel lookup.
         pending={
           !asking &&
           !guideOpen &&
@@ -3421,14 +3416,6 @@ export function SearchResults({
               group.rank !== Infinity &&
               group.destinations.some(({ key }) => !isSearchAction(key)),
           )
-        }
-        // While a plugin still answers, an exact chat that leads alone may
-        // yet give way to an exact plugin row, so an untouched Enter waits
-        // for the plugin. A row the user highlighted opens at once.
-        holdFirst={
-          !asking && !guideOpen && pluginPending && exactChats
-            ? (key) => key === exactChats.destinations[0]?.key
-            : undefined
         }
         isAction={isSearchAction}
         // The guide's rows add filters; Tab doesn't complete into them.
