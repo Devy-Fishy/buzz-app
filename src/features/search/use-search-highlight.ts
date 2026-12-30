@@ -77,9 +77,9 @@ export function useSearchHighlight({
    * first row, whichever row that is as results arrive, rather than on the
    * row that was first. Enter chooses the row highlighted on screen. */
   followFirst?: boolean;
-  /** What the rows search, such as one conversation. Narrowing it keeps the
-   * text but not a waiting Enter or a move, which were meant for the rows
-   * before. */
+  /** What the rows search and what leads them, such as one conversation.
+   * Changing it keeps the text but not a waiting Enter, a move or a cleared
+   * highlight, which were meant for the rows before. */
   within?: string | undefined;
 }) {
   const id = useId();
@@ -104,7 +104,9 @@ export function useSearchHighlight({
     selection.query === query &&
     (selection.cleared || keys.includes(selection.key));
   const first = keys.find((key) => !passOver?.(key)) ?? "";
-  const fallback = highlightEmpty || query.trim() ? first : "";
+  // Whether the first row is highlighted unasked, now or once it arrives.
+  const highlightsFirst = highlightEmpty || !!query.trim();
+  const fallback = highlightsFirst ? first : "";
   if (!valid && (selection.query !== query || selection.key !== fallback))
     setSelection({
       query,
@@ -129,7 +131,13 @@ export function useSearchHighlight({
     setAwaitedWithin(within);
     setAwaiting(undefined);
     // Moving through the rows before doesn't count as moving through these.
-    setSelection((previous) => ({ ...previous, untouched: true }));
+    setSelection((previous) => ({
+      ...previous,
+      pointer: false,
+      cleared: false,
+      moves: 0,
+      untouched: true,
+    }));
   }
   if (awaiting !== undefined && awaiting !== query) setAwaiting(undefined);
   const choose = (key: string | undefined) => {
@@ -257,7 +265,9 @@ export function useSearchHighlight({
           : fallback;
         if (key !== active) onCancelPendingChoice?.();
         setSelection((previous) =>
-          previous.pointer ? { ...previous, key, cleared: !key } : previous,
+          previous.pointer
+            ? { ...previous, key, cleared: !key && !highlightsFirst }
+            : previous,
         );
         // Focus returns with the highlight, so Enter still chooses it.
         if (key) follow(key);
@@ -306,11 +316,7 @@ export function useSearchHighlight({
             pointer: true,
             untouched: false,
             // The row highlighted before the pointer took over, to return to.
-            resting: previous.pointer
-              ? previous.resting
-              : previous.cleared
-                ? ""
-                : previous.key,
+            resting: previous.pointer ? previous.resting : active,
             cleared: false,
           }));
           // While a row has focus, Enter activates that row, so focus must

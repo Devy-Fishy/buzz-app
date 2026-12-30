@@ -259,6 +259,9 @@ const rowKeysOf = (elements: readonly Element[]) =>
 
 export function SearchChoices({
   groups: originalGroups,
+  sort,
+  lead,
+  leadPending = false,
   query,
   onQueryChange,
   chips,
@@ -288,6 +291,17 @@ export function SearchChoices({
   onBack,
 }: SearchInputProps & {
   groups: readonly SearchGroup[];
+  /** The order the person chose here, if any. Choosing another drops the
+   * highlight and order kept from before, and leaves a group shown whole
+   * unless it is to `lead`. */
+  sort?: string | undefined;
+  /** The group that order puts first, by `label`, while it has rows or may
+   * still get them. */
+  lead?: string | undefined;
+  /** The rows of `lead` are still to come, so where they would show, nothing
+   * is highlighted, and Enter does nothing, until they have or the person
+   * moves to a row. */
+  leadPending?: boolean;
   children?: ReactNode;
   /** Kept below the results, outside their scrollport, so it stays in view
    * however long the list: a limit on what is searched and its recovery. */
@@ -395,6 +409,18 @@ export function SearchChoices({
   const frozen = useRef<{ query: string; labels: string[] }>(undefined);
   if (frozen.current && frozen.current.query !== query)
     frozen.current = undefined;
+  const [sortedBy, setSortedBy] = useState(sort);
+  if (sortedBy !== sort) {
+    setSortedBy(sort);
+    frozen.current = undefined;
+    if (lead && peekScope !== lead) setPeekScope(undefined);
+  }
+  // A group that comes to lead, as on a retry, goes above the places kept.
+  const [ledBy, setLedBy] = useState(lead);
+  if (ledBy !== lead) {
+    setLedBy(lead);
+    if (lead) frozen.current = undefined;
+  }
   const order = peek?.ranked ? frozen.current?.labels : undefined;
   if (order) {
     const place = (group: SearchGroup) => {
@@ -512,6 +538,8 @@ export function SearchChoices({
       completes && !completes.lead ? destinations.map(({ key }) => key) : [],
     ),
   );
+  // Another group shown whole keeps its rows, so it never waits.
+  const awaitsLead = leadPending && (!scoped || scoped.label === lead);
   const highlight = useSearchHighlight({
     // A view over the results has a highlight of its own, so an Enter
     // waiting for results never runs one of its rows.
@@ -524,13 +552,13 @@ export function SearchChoices({
       destinations.find((row) => row.key === key)?.run();
     },
     open,
-    pending,
+    pending: !awaitsLead && pending,
     holdFirst: scoped ? undefined : holdFirst,
     isAction,
-    passOver: (key) => passed.has(key),
+    passOver: (key) => awaitsLead || passed.has(key),
     highlightEmpty,
     followFirst: !!peek?.ranked,
-    within: scope?.id,
+    within: JSON.stringify([scope?.id, sort]),
     // A kept place keeps its row: Enter never chooses a row scrolled away.
     ...(place?.key && keys.includes(place.key)
       ? { initial: place.key }
@@ -539,6 +567,7 @@ export function SearchChoices({
         : {}),
   });
   const selected = highlight.active;
+  const nothingToOpen = awaitsLead && !selected;
   // Tab completes from Top results only. In a group's own view it steps on
   // to the next group, and Enter adds a suggestion there.
   const completion = scoped
@@ -558,14 +587,15 @@ export function SearchChoices({
   // biome-ignore lint/correctness/useExhaustiveDependencies: Freezes the order just shown, once per text.
   useLayoutEffect(() => {
     if (!moved || frozen.current) return;
-    // Only groups on screen keep a place; one still empty arrives later.
+    // Only groups on screen keep a place; one still empty arrives later,
+    // unless it was asked to lead.
     frozen.current = {
       query,
       labels: merged
-        .filter((group) => group.destinations.length)
+        .filter((group) => group.destinations.length || group.label === lead)
         .map(({ label }) => label),
     };
-  }, [moved, query]);
+  }, [moved, query, lead]);
   // A highlight is kept only while its row is in view: one scrolled away
   // would reopen with Enter choosing a row nobody can see.
   useEffect(() => {
@@ -1212,11 +1242,15 @@ export function SearchChoices({
                 {group && group !== landing && (
                   <span className="search-peek-count">{countOf(group)}</span>
                 )}
-                {index === 1 && group !== landing && !!query.trim() && (
-                  <Badge size="xs" tone="success">
-                    Best match
-                  </Badge>
-                )}
+                {/* A group asked for leads by choice, not by its match. */}
+                {index === 1 &&
+                  !lead &&
+                  group !== landing &&
+                  !!query.trim() && (
+                    <Badge size="xs" tone="success">
+                      Best match
+                    </Badge>
+                  )}
               </Button>
             ))}
           </fieldset>
@@ -1451,7 +1485,7 @@ export function SearchChoices({
               {(() => {
                 const row =
                   destinations.find(({ key }) => key === selected) ??
-                  (selected
+                  (selected || nothingToOpen
                     ? undefined
                     : destinations.find(({ key }) => !isAction?.(key)));
                 return preview(
@@ -1495,9 +1529,11 @@ export function SearchChoices({
               <kbd>Tab</kbd> Previous
             </span>
           )}
-          <span>
-            <kbd>↵</kbd> {onBack ? "Add" : "Open"}
-          </span>
+          {!nothingToOpen && (
+            <span>
+              <kbd>↵</kbd> {onBack ? "Add" : "Open"}
+            </span>
+          )}
           {conversationShortcut && (
             <span>
               <kbd>{formatBinding(conversationShortcut, apple).text}</kbd> This
