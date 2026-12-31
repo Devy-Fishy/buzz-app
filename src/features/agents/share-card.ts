@@ -171,6 +171,9 @@ type Portrait = Readonly<{
   picture?: HTMLImageElement | undefined;
 }>;
 
+/** How many of a team's pictures its card shows. */
+export const CARD_PORTRAITS = 4;
+
 /** One portrait fills the square; a team's first four share it as tiles. */
 function pictures(
   context: CanvasRenderingContext2D,
@@ -188,7 +191,7 @@ function pictures(
     const top = portraits.length < 3 ? tile / 2 : 0;
     context.fillStyle = "#f1eff6";
     context.fillRect(x, y, size, size);
-    for (const [index, item] of portraits.slice(0, 4).entries())
+    for (const [index, item] of portraits.slice(0, CARD_PORTRAITS).entries())
       portrait(context, item, {
         x: x + (index % 2) * tile,
         y: y + top + Math.floor(index / 2) * tile,

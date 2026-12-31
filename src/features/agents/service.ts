@@ -223,6 +223,8 @@ import { moveHome, TeamMoves, type SyncState } from "./team-migration";
 import { NoTeamChannel, teamResultOf } from "./team-ops";
 import type { LocalAgentsSnapshot } from "./local";
 import { agentListing, unshare } from "./agent-share";
+import { bytes } from "./catalog-envelope";
+import { canonicalDetailsName } from "../relay/channel-details-protocol";
 import { teamListingAddress } from "./team-catalog";
 import {
   recordTeamListing,
@@ -494,6 +496,8 @@ const serializable = (value: unknown) => {
 };
 /** Bounds one cleanup attempt, whose relay steps otherwise wait on the outbox. */
 const CLEANUP_TIMEOUT_MS = 60_000;
+/** The longest agent name the native side takes. */
+const MAX_AGENT_NAME_BYTES = 256;
 /** Delete's confirmation waits this long for its owner-promotion count. */
 const PROMOTIONS_TIMEOUT_MS = 10_000;
 /** How long this device's own relay attention writes show before a set
@@ -4953,6 +4957,19 @@ export class AgentsService extends Service implements Agents {
     return { agent: await this.addShared(input), notes: [] };
   }
 
+  /** Refuses a shared agent that would be made without its instructions, or
+   * whose name the native side refuses. */
+  private checkShared({ type, name, instructions }: SharedAgentInput) {
+    if (!name.trim()) throw new Error("Name the agent");
+    if (bytes(name.trim()) > MAX_AGENT_NAME_BYTES)
+      throw new Error(`The agent name “${name.trim()}” is too long.`);
+    const kind = this.types().find((entry) => entry.key === type);
+    if (instructions?.trim() && kind && !kind.adopt)
+      throw new Error(
+        `${kind.title} can’t take ${name.trim()}’s instructions. Choose another harness.`,
+      );
+  }
+
   /** With `once`, a try that failed to save the new agent's settings throws,
    * and the next with the same key finishes that agent. */
   private async addShared(
@@ -4961,8 +4978,8 @@ export class AgentsService extends Service implements Agents {
     once?: string,
   ) {
     const { type, picture, instructions } = input;
+    this.checkShared(input);
     const name = input.name.trim();
-    if (!name) throw new Error("Name the agent");
     // A shared agent has no key to keep; it is a new identity that carries
     // what was shared, as a brought-over one does.
     return this.add(
@@ -5003,7 +5020,14 @@ export class AgentsService extends Service implements Agents {
     };
     // Refuses, before any agent is made, a team Save would refuse.
     if (!team.name.trim()) throw new Error("Name the team");
-    this.newTeamHome(origin);
+    if (this.newTeamHome(origin)) {
+      // Synced, its config channel takes its name.
+      const channel = canonicalDetailsName(team.name);
+      if (!channel || [...channel].length > 120)
+        throw new Error("The team needs a name of 1–120 characters.");
+    }
+    for (const member of members)
+      if (typeof member !== "string") this.checkShared(member);
     const pubkeys: string[] = [];
     for (const [index, member] of members.entries()) {
       if (typeof member === "string") {
@@ -8075,8 +8099,14 @@ export class AgentsService extends Service implements Agents {
     }
   }
 
-  recordTeamListing = (listing: TeamListing, listed: boolean) =>
-    recordTeamListing(this.storage, listing, listed);
+  async recordTeamListing(listing: TeamListing, listed: boolean) {
+    // The next start would drop it, and forget where the team is listed.
+    if (listed && usingAgentStorageFallback())
+      throw new Error(
+        "Agent storage is unavailable. Restart Buzz before publishing a team.",
+      );
+    await recordTeamListing(this.storage, listing, listed);
+  }
 
   /** Takes a team's Marketplace listings down before it goes, as nothing
    * lists it to unpublish from after. Each one on record must come down, but
@@ -8204,6 +8234,10 @@ export class AgentsService extends Service implements Agents {
       try {
         // Saved first, so a rerun moves it to the same team.
         if (!move) await this.teamMoves.set(localId, { community: origin });
+        // Listed elsewhere, it was under an id only the local copy gives. Down
+        // before the relay has a copy, so agents never get the team twice
+        // while this waits.
+        await this.unlistTeam(local, origin);
         const id = await this.movedTeamId(localId, origin, binding.viewer);
         try {
           const done = await this.changeSyncedTeam(
@@ -8251,8 +8285,6 @@ export class AgentsService extends Service implements Agents {
             { base: { head: copy.revision, members: copy.members } },
           );
         }
-        // Listed elsewhere, it was under an id only the local copy gives.
-        await this.unlistTeam(local, origin);
         // A draft begun meanwhile keeps the team here; its release moves it.
         if (this.held.has(localId)) {
           await journal();

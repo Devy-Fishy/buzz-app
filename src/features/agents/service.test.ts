@@ -799,6 +799,33 @@ it("makes a shared team of new agents, and a retry finishes it without making an
   expect(service.snapshot().teams).toHaveLength(1);
 });
 
+it("refuses a shared team before making any agent when one couldn't be made whole", async () => {
+  const { service, native, plugin, type } = await setup();
+  const { adopt: _, ...plain } = type;
+  plugin.agents.register({ ...plain, id: "plain", title: "Plain" });
+  const ada = {
+    type: "example/echo",
+    name: "Ada",
+    instructions: "I am Ada.",
+  };
+  for (const [bo, reason] of [
+    // 86 characters, but 258 bytes.
+    [{ ...ada, name: "語".repeat(86) }, "too long"],
+    [{ ...ada, type: "example/plain", name: "Bo" }, "can’t take Bo’s"],
+  ] as const)
+    await expect(
+      service.importTeam(
+        { draft: "crew", name: "Crew", instructions: "", members: [ada, bo] },
+        () => {},
+      ),
+    ).rejects.toThrow(reason);
+  // Alone, too: its instructions would be dropped without a word.
+  await expect(
+    service.port({ source: "shared", ...ada, type: "example/plain" }),
+  ).rejects.toThrow("can’t take Ada’s");
+  expect(native.create).not.toHaveBeenCalled();
+});
+
 it("saves a shared agent's attention with the new identity", async () => {
   const { service } = await setup();
   const interest = { type: "interest", instructions: "Review." } as const;
@@ -1355,7 +1382,7 @@ it("ignores shared channel switches copied through an older client's model save"
   }
 });
 
-it("refuses to save mention switches while desktop agent storage is unavailable", async () => {
+it("refuses to save mention switches or a team's listing while desktop agent storage is unavailable", async () => {
   const local = memoryStorage();
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
   const storage = await loadAgentStorage(local, {
@@ -1378,6 +1405,14 @@ it("refuses to save mention switches while desktop agent storage is unavailable"
     }),
   ).rejects.toThrow(/storage/i);
   expect(service.find(bot)?.sharedChannels).toBeUndefined();
+  const listing = {
+    community: "https://x.example.test",
+    owner: viewer,
+    d: "c",
+  };
+  await expect(service.recordTeamListing(listing, true)).rejects.toThrow(
+    /storage/i,
+  );
 });
 
 it("keeps local shared channel settings through a harness save, restart and switch", async () => {
@@ -36209,6 +36244,23 @@ describe("synced teams", () => {
     expect(f.storage.get("buzz.agents.teams.v1")).toBeFalsy();
   });
 
+  it("refuses to import a team its config channel can't be named for, before making its agents", async () => {
+    const f = await ready([]);
+    for (const name of ["x".repeat(121), "#"])
+      await expect(
+        f.service.importTeam(
+          {
+            draft,
+            name,
+            instructions: "",
+            members: [{ type: "example/echo", name: "Ada" }],
+          },
+          () => {},
+        ),
+      ).rejects.toThrow("1–120 characters");
+    expect(f.native.create).not.toHaveBeenCalled();
+  });
+
   it("refuses a member with no membership in the team's home community", async () => {
     const f = await ready([
       here(alder),
@@ -36760,6 +36812,8 @@ describe("synced teams", () => {
         expect(f.service.teamSync("local-1")).toEqual({ local: "failed" }),
       );
       expect(f.storage.get(teamsKey)).toContain("Mine");
+      // Else agents would get the team's instructions from both copies.
+      expect(channels.saveTeam).not.toHaveBeenCalled();
       // That community's return is enough; the team's own never left.
       f.second.connect(true);
       await vi.waitFor(() =>

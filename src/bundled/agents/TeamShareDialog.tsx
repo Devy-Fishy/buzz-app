@@ -5,7 +5,7 @@ import type { ListingAddress } from "../../features/agents/agent-share";
 import { agentCardColor } from "../../features/agents/agent-card-color";
 import { useAgents } from "../../features/agents/react";
 import type { Agent, Agents, Team } from "../../features/agents/service";
-import { drawTeamCard } from "../../features/agents/share-card";
+import { CARD_PORTRAITS, drawTeamCard } from "../../features/agents/share-card";
 import {
   type SharedTeamListing,
   sharedTeams,
@@ -30,7 +30,9 @@ async function cardArt(
   session: RelaySession,
 ): Promise<CardArt | undefined> {
   const pictures = await Promise.all(
-    agents.map((agent) => loadPicture(agent.picture, session)),
+    agents
+      .slice(0, CARD_PORTRAITS)
+      .map((agent) => loadPicture(agent.picture, session)),
   );
   const accentColor = agentCardColor(
     team.id,
