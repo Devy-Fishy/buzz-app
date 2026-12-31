@@ -2735,11 +2735,20 @@ function Teams({
   newTeam: ReactNode;
 }) {
   const [sharing, setSharing] = useState<string>();
-  // Kept whole, as a local team leaves `teams` once its delete starts.
   const [deleting, setDeleting] = useState<Team>();
-  const [pending, setPending] = useState(false);
+  // The teams as a delete started, shown until it ends: a local team leaves
+  // `teams` meanwhile, and its card must stay for focus to return to.
+  const [held, setHeld] = useState<readonly Team[]>();
+  const pending = !!held;
   const [error, setError] = useState("");
   const deleted = useRef(false);
+  const cards = held ?? teams;
+  const listed = useRef(cards);
+  listed.current = cards;
+  const isListed = (id: string) =>
+    listed.current.some((item) => item.id === id);
+  // One deleted elsewhere, or not in the community now open, isn't asked about.
+  if (deleting && !isListed(deleting.id)) setDeleting(undefined);
   const askDelete = (item?: Team) => {
     deleted.current = false;
     setError("");
@@ -2747,7 +2756,7 @@ function Teams({
   };
   const remove = async (item: Team) => {
     if (pending) return;
-    setPending(true);
+    setHeld(teams);
     setError("");
     try {
       await onRemove(item);
@@ -2757,7 +2766,7 @@ function Teams({
     } catch (reason) {
       setError(message(reason));
     } finally {
-      setPending(false);
+      setHeld(undefined);
     }
   };
   const team =
@@ -2796,9 +2805,9 @@ function Teams({
     <div className="grid gap-4">
       <div className={cardStyles.grid}>
         {newTeam}
-        {teams.length > 0 && (
+        {cards.length > 0 && (
           <ul className="contents" aria-label="Teams">
-            {teams.map((item) => (
+            {cards.map((item) => (
               <li key={item.id} className="contents">
                 <CardContextMenu
                   name={item.name}
@@ -2855,9 +2864,10 @@ function Teams({
           team={deleting}
           pending={pending}
           error={error}
-          // Its card goes with it, so focus moves to the tab now shown.
+          // Once deleted, here or elsewhere, its card goes too, so focus moves
+          // to the tab now shown.
           finalFocus={() =>
-            deleted.current
+            deleted.current || !isListed(deleting.id)
               ? (document.getElementById("agents-teams-tab") ?? false)
               : true
           }

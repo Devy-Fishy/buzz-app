@@ -55,17 +55,25 @@ export function TeamShareDialog({
   onClose(): void;
 }) {
   const { snapshot, types } = useAgents(agents);
-  // The members its card shows: those set up in this community.
-  const members = team.members.flatMap(
-    (pubkey) =>
-      snapshot.agents.find(
-        (agent) =>
-          agent.pubkey === pubkey &&
-          agent.place !== "elsewhere" &&
-          !agent.unfinished,
-      ) ?? [],
+  const known = team.members.flatMap(
+    (pubkey) => snapshot.agents.find((agent) => agent.pubkey === pubkey) ?? [],
   );
-  const missing = team.members.length - members.length;
+  const missing = team.members.length - known.length;
+  // The members its card shows. An agent on another device has its setup
+  // there, and one whose setup hasn't finished has none to share.
+  const members = known.filter(
+    (agent) => agent.place !== "elsewhere" && !agent.unfinished,
+  );
+  const unready = known.flatMap((agent) =>
+    members.includes(agent)
+      ? []
+      : {
+          name: agent.name,
+          reason: agent.unfinished
+            ? "Its setup isn’t finished."
+            : "It runs on another device.",
+        },
+  );
   let shared: ReturnType<typeof shareableTeam> | undefined;
   let refused = "";
   try {
@@ -78,7 +86,7 @@ export function TeamShareDialog({
   }
   const copy = shared?.agents.length ? shared.team : undefined;
   const included = shared?.agents ?? [];
-  const left = shared?.left ?? [];
+  const left = [...(shared?.left ?? []), ...unready];
   return (
     <ShareDialog
       noun="team"

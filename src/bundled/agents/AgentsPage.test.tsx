@@ -2778,7 +2778,7 @@ it("keeps a team whose members are all here importable with no agents to list", 
     "true",
   );
   expect(
-    screen.getByRole("button", { name: /Night Shift/ }),
+    screen.getByRole("button", { name: "Night Shift" }),
   ).toBeInTheDocument();
 });
 
@@ -3548,7 +3548,9 @@ it("shows a synced team only where its members are, after switching communities"
   });
   const listed = () =>
     within(screen.getByRole("list", { name: "Teams" }))
-      .getAllByRole("button")
+      .getAllByRole("button", {
+        name: (name) => !name.startsWith("Actions for "),
+      })
       .map((card) => card.getAttribute("aria-label"));
   await user.click(screen.getByRole("tab", { name: "Your teams" }));
   expect(listed()).toEqual(["Sky crew", "Empty", "Stale"]);
@@ -3757,6 +3759,137 @@ it("focuses Your teams when a team is deleted elsewhere under its dialog", async
   await waitFor(() =>
     expect(screen.getByRole("tab", { name: "Your teams" })).toHaveFocus(),
   );
+});
+
+describe("a team card's menu", () => {
+  const crew = {
+    id: "crew",
+    name: "Crew",
+    instructions: "",
+    members: [agent("Ada", 1).pubkey],
+  };
+  const open = async (user: ReturnType<typeof userEvent.setup>) => {
+    const view = setup([agent("Ada", 1)], { teams: [crew] });
+    await user.click(screen.getByRole("tab", { name: "Your teams" }));
+    return view;
+  };
+  const card = () => screen.getByRole("button", { name: "Crew" });
+  const more = () => screen.getByRole("button", { name: "Actions for Crew" });
+  const choose = async (
+    user: ReturnType<typeof userEvent.setup>,
+    name: string,
+  ) => user.click(await screen.findByRole("menuitem", { name }));
+
+  it("opens the team's settings, and shares it once connected", async () => {
+    const user = userEvent.setup();
+    const { agents, relay, rerender } = await open(user);
+    await user.click(more());
+    await screen.findByRole("menu");
+    // Sharing needs a community to send to.
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual(["Open settings", "Delete agent team"]);
+    await user.keyboard("{Escape}");
+
+    const { session } = createRelaySession(null);
+    const snapshot = { status: "ready" as const, generation: 1, session };
+    rerender(
+      <AgentsPage
+        agents={agents}
+        relay={{ ...relay, snapshot: () => snapshot } as RelayData}
+      />,
+    );
+    await user.click(more());
+    await choose(user, "Share team");
+    const dialog = await screen.findByRole("dialog", { name: "Share Crew" });
+    await user.click(within(dialog).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(more()).toHaveFocus());
+
+    await user.click(more());
+    await choose(user, "Open settings");
+    expect(screen.getByRole("form", { name: "Edit Crew" })).toBeInTheDocument();
+  });
+
+  it("deletes the team from a right-click only once confirmed", async () => {
+    const user = userEvent.setup();
+    const { agents } = await open(user);
+    card().focus();
+    fireEvent.contextMenu(card());
+    await screen.findByRole("menu", { name: "Actions for Crew" });
+    await choose(user, "Delete agent team");
+    let dialog = await screen.findByRole("alertdialog", {
+      name: "Delete Crew?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(agents.removeTeam).not.toHaveBeenCalled();
+    await waitFor(() => expect(card()).toHaveFocus());
+
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    await choose(user, "Delete agent team");
+    dialog = await screen.findByRole("alertdialog", { name: "Delete Crew?" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Delete team" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Crew" })).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "Your teams" })).toHaveFocus(),
+    );
+  });
+
+  it("keeps a failed delete in its dialog, and drops the error with it", async () => {
+    const user = userEvent.setup();
+    const { agents, change } = await open(user);
+    let fail!: () => void;
+    // As the service does: a local team leaves the list as its delete starts,
+    // and comes back when the write fails.
+    agents.removeTeam.mockImplementationOnce(async () => {
+      change({ teams: [] });
+      await new Promise<void>((resolve) => {
+        fail = resolve;
+      });
+      change({ teams: [crew] });
+      throw new Error("Could not save teams");
+    });
+    await user.click(more());
+    await choose(user, "Delete agent team");
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete Crew?",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Delete team" }),
+    );
+    // While pending, Escape doesn't close it.
+    await user.keyboard("{Escape}");
+    expect(dialog).toBeInTheDocument();
+    await act(async () => fail());
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Could not save teams",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(more()).toHaveFocus());
+
+    await user.click(more());
+    await choose(user, "Delete agent team");
+    await screen.findByRole("alertdialog", { name: "Delete Crew?" });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("closes the delete dialog when the team is deleted elsewhere", async () => {
+    const user = userEvent.setup();
+    const { change } = await open(user);
+    await user.click(more());
+    await choose(user, "Delete agent team");
+    await screen.findByRole("alertdialog", { name: "Delete Crew?" });
+    act(() => change({ teams: [] }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "Your teams" })).toHaveFocus(),
+    );
+  });
 });
 
 it("shows an agent on another device read-only, and offers only Finish setup and Delete for an unfinished hosted one", async () => {
