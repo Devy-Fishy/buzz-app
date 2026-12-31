@@ -749,6 +749,43 @@ it("imports a shared agent as a new identity with its name and picture, adopting
   ).rejects.toThrow("Name the agent");
 });
 
+it("makes a shared team of new agents, and a retry finishes it without making any twice", async () => {
+  const { service, native } = await setup();
+  const members = ["Ada", "Bo"].map((name) => ({
+    type: "example/echo",
+    name,
+    instructions: `I am ${name}.`,
+  }));
+  const made = new Map<number, string>();
+  const run = () =>
+    service.importTeam(
+      {
+        draft: "shared-crew",
+        name: "Crew",
+        instructions: "Ada leads.",
+        members: members.map((member, index) => made.get(index) ?? member),
+      },
+      (index, { pubkey }) => made.set(index, pubkey),
+    );
+  const create = native.create.getMockImplementation();
+  let calls = 0;
+  native.create.mockImplementation(async (...args) => {
+    if (++calls === 2) throw new Error("Keychain is locked");
+    return create?.(...args) as ReturnType<typeof native.create>;
+  });
+  await expect(run()).rejects.toThrow("Keychain is locked");
+  expect(service.snapshot().teams).toEqual([]);
+  expect([...made.keys()]).toEqual([0]);
+  const team = await run();
+  expect(calls).toBe(3);
+  expect(team).toMatchObject({
+    name: "Crew",
+    instructions: "Ada leads.",
+    members: [made.get(0), made.get(1)],
+  });
+  expect(service.snapshot().teams).toHaveLength(1);
+});
+
 it("saves a shared agent's attention with the new identity", async () => {
   const { service } = await setup();
   const interest = { type: "interest", instructions: "Review." } as const;

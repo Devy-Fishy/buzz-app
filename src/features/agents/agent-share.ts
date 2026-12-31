@@ -27,11 +27,10 @@ export type SnapshotDefinition = SharedDefinition &
 const MAX_JSON_BYTES = 5 * 1024 * 1024;
 export const MAX_PNG_BYTES = 10 * 1024 * 1024;
 const PNG = [137, 80, 78, 71, 13, 10, 26, 10];
-const KEYWORD = new TextEncoder().encode("buzz_agent_snapshot\0");
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
 /** Heuristic only; free text can still hold what it misses. */
-const credentialLike = (value: string) =>
+export const credentialLike = (value: string) =>
   /-----BEGIN (?:[A-Z ]* )?PRIVATE KEY-----|\b(?:sk-[A-Za-z0-9_-]{16,}|nsec1[02-9ac-hj-np-z]{58}|gh[pousr]_[A-Za-z0-9]{36,}|(?:api[_-]?key|access[_-]?token|secret|password)["']?\s*[:=]\s*["']?[^\s,;"']{8,})/i.test(
     value,
   );
@@ -91,26 +90,30 @@ function visible(value: string, label: string, layout: boolean) {
 }
 
 /** Refuses a name or instructions block/buzz would refuse. */
-export function checkText(name: string, instructions: string) {
+export function checkText(
+  name: string,
+  instructions: string,
+  whose: "Agent" | "Team" = "Agent",
+) {
   const chars = Array.from(name).length;
   if (chars > 128)
     throw new Error(`Display name is too long (${chars} characters, max 128)`);
   const bytes = new TextEncoder().encode(instructions).length;
   if (bytes > 64 * 1024)
     throw new Error(
-      `Agent instructions are too long (${bytes} bytes, max ${64 * 1024})`,
+      `${whose} instructions are too long (${bytes} bytes, max ${64 * 1024})`,
     );
   visible(name, "Display name", false);
-  visible(instructions, "Agent instructions", true);
+  visible(instructions, `${whose} instructions`, true);
 }
 
 const https = (value: unknown) => {
   const picture = avatarSource(value);
   return picture?.startsWith("https:") ? picture : undefined;
 };
-const text = (value: unknown) =>
+export const text = (value: unknown) =>
   typeof value === "string" ? value.trim() : "";
-const record = (value: unknown): Record<string, unknown> =>
+export const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
@@ -257,34 +260,35 @@ export async function unshare(
     throw new Error("Its catalog share is still listed. Try again.");
 }
 
-/** A buzz-agent-snapshot v1 `.agent.json` without memory, with `attention`
- * when given. */
-export function snapshotJson(
+/** A buzz-agent-snapshot v1 without memory, with `attention` when given. */
+export function agentSnapshot(
   definition: SharedDefinition,
   attention?: SnapshotAttention,
-): string {
+) {
   const { name, picture, instructions, runtime, provider } = definition;
   const { model, route } = sharedRoute(definition.model);
-  return JSON.stringify(
-    {
-      format: "buzz-agent-snapshot",
-      version: 1,
-      definition: {
-        name,
-        ...(instructions && { systemPrompt: instructions }),
-        runtime,
-        ...(model && { model }),
-        ...(route && { modelRoute: route }),
-        ...(provider && { provider }),
-      },
-      profile: { displayName: name, ...(picture && { avatarUrl: picture }) },
-      memory: { level: "none", entries: [] },
-      ...(attention && { attention }),
+  return {
+    format: "buzz-agent-snapshot",
+    version: 1,
+    definition: {
+      name,
+      ...(instructions && { systemPrompt: instructions }),
+      runtime,
+      ...(model && { model }),
+      ...(route && { modelRoute: route }),
+      ...(provider && { provider }),
     },
-    null,
-    2,
-  );
+    profile: { displayName: name, ...(picture && { avatarUrl: picture }) },
+    memory: { level: "none", entries: [] },
+    ...(attention && { attention }),
+  };
 }
+
+/** An `.agent.json` file's text. */
+export const snapshotJson = (
+  definition: SharedDefinition,
+  attention?: SnapshotAttention,
+) => JSON.stringify(agentSnapshot(definition, attention), null, 2);
 
 /** A transparent 1×1 PNG, the artwork of a snapshot without a picture. */
 const BLANK =
@@ -302,18 +306,22 @@ function crc32(bytes: Uint8Array) {
   return (value ^ 0xffffffff) >>> 0;
 }
 
-/** A buzz-agent-snapshot v1 `.agent.png`: `artwork`, a PNG, with the manifest
- * in a `buzz_agent_snapshot` tEXt chunk and none of the artwork's metadata. */
-export function snapshotPng(
-  definition: SharedDefinition,
+/** The tEXt chunk a snapshot PNG keeps its manifest in. */
+export type SnapshotKeyword = "buzz_agent_snapshot" | "buzz_team_snapshot";
+
+/** `artwork`, a PNG, with the manifest `json` in its `keyword` tEXt chunk and
+ * none of the artwork's metadata. */
+export function manifestPng(
+  keyword: SnapshotKeyword,
+  json: string,
   artwork = bytesOf(atob(BLANK)),
 ): Blob {
-  const manifest = new TextEncoder().encode(snapshotJson(definition));
+  const manifest = new TextEncoder().encode(json);
   const base64 = btoa(
     Array.from(manifest, (byte) => String.fromCharCode(byte)).join(""),
   );
   // Length, type and data, then the CRC of the type and data.
-  const typed = new TextEncoder().encode(`tEXtbuzz_agent_snapshot\0${base64}`);
+  const typed = new TextEncoder().encode(`tEXt${keyword}\0${base64}`);
   const chunk = new Uint8Array(typed.length + 8);
   const view = new DataView(chunk.buffer);
   view.setUint32(0, typed.length - 4);
@@ -325,8 +333,15 @@ export function snapshotPng(
   return png;
 }
 
-/** The base64 manifest in a snapshot PNG's `buzz_agent_snapshot` tEXt chunk. */
-function pngManifest(bytes: Uint8Array): Uint8Array {
+/** A buzz-agent-snapshot v1 `.agent.png`. */
+export const snapshotPng = (
+  definition: SharedDefinition,
+  artwork?: Uint8Array<ArrayBuffer>,
+) => manifestPng("buzz_agent_snapshot", snapshotJson(definition), artwork);
+
+/** The base64 manifest in a snapshot PNG's `keyword` tEXt chunk. */
+function pngManifest(bytes: Uint8Array, keyword: SnapshotKeyword): Uint8Array {
+  const key = new TextEncoder().encode(`${keyword}\0`);
   let chunks: ReturnType<typeof pngChunks>;
   try {
     chunks = pngChunks(bytes);
@@ -335,33 +350,46 @@ function pngManifest(bytes: Uint8Array): Uint8Array {
   }
   const chunk = chunks.find(
     ({ kind, payload }) =>
-      kind === "tEXt" && KEYWORD.every((byte, i) => payload[i] === byte),
+      kind === "tEXt" && key.every((byte, i) => payload[i] === byte),
   );
-  if (!chunk)
-    throw new Error("PNG does not contain a buzz_agent_snapshot tEXt chunk.");
+  if (!chunk) throw new Error(`PNG does not contain a ${keyword} tEXt chunk.`);
   try {
-    const encoded = decoder.decode(chunk.payload.subarray(KEYWORD.length));
+    const encoded = decoder.decode(chunk.payload.subarray(key.length));
     return bytesOf(atob(encoded));
   } catch {
     throw new Error("Invalid PNG snapshot.");
   }
 }
 
-/** Reads an `.agent.json` or `.agent.png` snapshot, refusing an oversized one
- * before reading it in. What a Buzz agent has no place for, such as memory or
- * an inline avatar, stays behind. */
-export async function readSnapshot(file: Blob): Promise<SnapshotDefinition> {
+/** The manifest in a snapshot file, JSON or PNG, refusing an oversized one
+ * before reading it in. */
+export async function readManifest(
+  file: Blob,
+  keyword: SnapshotKeyword,
+): Promise<Record<string, unknown>> {
   const head = new Uint8Array(await file.slice(0, PNG.length).arrayBuffer());
   const png = PNG.every((byte, i) => head[i] === byte);
   if (file.size > (png ? MAX_PNG_BYTES : MAX_JSON_BYTES))
     throw new Error("Snapshot exceeds the size limit.");
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const manifest = png ? pngManifest(bytes) : bytes;
+  const manifest = png ? pngManifest(bytes, keyword) : bytes;
   let snapshot: Record<string, unknown> | undefined;
   try {
     snapshot = object(decoder.decode(manifest));
   } catch {}
   if (!snapshot) throw new Error("Invalid snapshot JSON.");
+  return snapshot;
+}
+
+/** Reads an `.agent.json` or `.agent.png` snapshot. */
+export const readSnapshot = async (file: Blob) =>
+  readAgent(await readManifest(file, "buzz_agent_snapshot"));
+
+/** The agent a buzz-agent-snapshot v1 holds. What a Buzz agent has no place
+ * for, such as memory or an inline avatar, stays behind. */
+export function readAgent(
+  snapshot: Record<string, unknown>,
+): SnapshotDefinition {
   if (snapshot.format !== "buzz-agent-snapshot")
     throw new Error("Unsupported snapshot format.");
   if (snapshot.version !== 1) throw new Error("Unsupported snapshot version.");

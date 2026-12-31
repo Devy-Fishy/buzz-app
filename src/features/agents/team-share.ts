@@ -1,0 +1,99 @@
+// What a team shares and exports as a buzz-team-snapshot v1 file, the format
+// block/buzz defined: the team's name and instructions, and each member as the
+// agent snapshot Share makes of it alone.
+import {
+  agentSnapshot,
+  checkText,
+  credentialLike,
+  manifestPng,
+  readAgent,
+  readManifest,
+  record,
+  type SharedDefinition,
+  shareable,
+  text,
+} from "./agent-share";
+import type { Agent, RegisteredAgentType, Team } from "./service";
+
+/** A shared team, with its agents in order. */
+export type SharedTeam = Readonly<{
+  name: string;
+  instructions: string;
+  members: readonly SharedDefinition[];
+}>;
+
+/** What sharing or exporting `team` hands over: `members` are those of its
+ * agents known here. One that can't be shared stays out, and `left` says why. */
+export function shareableTeam(
+  team: Team,
+  members: readonly Agent[],
+  typeOf: (agent: Agent) => RegisteredAgentType | undefined,
+) {
+  checkText(team.name, team.instructions, "Team");
+  if ([team.name, team.instructions].some(credentialLike))
+    throw new Error(
+      "Its name or instructions appear to contain a credential. Remove it before sharing or exporting.",
+    );
+  const shared: { agent: Agent; definition: SharedDefinition }[] = [];
+  const left: { name: string; reason: string }[] = [];
+  for (const agent of members) {
+    try {
+      shared.push({ agent, definition: shareable(agent, typeOf(agent)) });
+    } catch (reason) {
+      left.push({
+        name: agent.name,
+        reason: reason instanceof Error ? reason.message : String(reason),
+      });
+    }
+  }
+  return {
+    team: {
+      name: team.name,
+      instructions: team.instructions,
+      members: shared.map(({ definition }) => definition),
+    } satisfies SharedTeam,
+    agents: shared.map(({ agent }) => agent),
+    left,
+  };
+}
+
+/** A `.team.json` file's text, without any member's memory or attention. */
+export const teamSnapshotJson = ({ name, instructions, members }: SharedTeam) =>
+  JSON.stringify(
+    {
+      format: "buzz-team-snapshot",
+      version: 1,
+      team: { name, ...(instructions && { instructions }) },
+      members: members.map((member) => agentSnapshot(member)),
+    },
+    null,
+    2,
+  );
+
+/** A `.team.png`: `artwork`, a PNG, holding the team. */
+export const teamSnapshotPng = (
+  team: SharedTeam,
+  artwork?: Uint8Array<ArrayBuffer>,
+) => manifestPng("buzz_team_snapshot", teamSnapshotJson(team), artwork);
+
+/** Reads a `.team.json` or `.team.png` snapshot. A member's attention stays
+ * behind with its memory, so nothing starts waking on import unasked. */
+export async function readTeamSnapshot(file: Blob): Promise<SharedTeam> {
+  const snapshot = await readManifest(file, "buzz_team_snapshot");
+  if (snapshot.format !== "buzz-team-snapshot")
+    throw new Error("Unsupported snapshot format.");
+  if (snapshot.version !== 1) throw new Error("Unsupported snapshot version.");
+  const team = record(snapshot.team);
+  const name = text(team.name);
+  if (!name) throw new Error("Team name is required");
+  const instructions =
+    typeof team.instructions === "string" ? team.instructions : "";
+  checkText(name, instructions, "Team");
+  if (!Array.isArray(snapshot.members) || !snapshot.members.length)
+    throw new Error("The team has no agents.");
+  const members = snapshot.members.map((member) => {
+    const { attention: _, ...definition } = readAgent(record(member));
+    return definition;
+  });
+  return { name, instructions, members };
+}

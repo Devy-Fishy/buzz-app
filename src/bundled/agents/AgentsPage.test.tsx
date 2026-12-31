@@ -392,6 +392,12 @@ function setup(
         foreign: [],
       }),
     ),
+    importTeam: vi.fn<Agents["importTeam"]>(async ({ draft, name }) => ({
+      id: draft,
+      name,
+      instructions: "",
+      members: [],
+    })),
     save: vi.fn(async () => {}),
     previewRetype: vi.fn<Agents["previewRetype"]>(
       () =>

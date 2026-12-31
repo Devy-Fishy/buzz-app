@@ -425,6 +425,8 @@ import type {
   SessionControlAction,
   SessionPlace,
   SessionState,
+  SharedAgentInput,
+  SharedTeamInput,
   TeamChange,
   TeamPort,
   TeamReadout,
@@ -4939,12 +4941,16 @@ export class AgentsService extends Service implements Agents {
         input.config,
         input.scope,
       );
+    return { agent: await this.addShared(input), notes: [] };
+  }
+
+  private async addShared(input: SharedAgentInput, binding?: Binding) {
+    const { type, picture, instructions } = input;
     const name = input.name.trim();
     if (!name) throw new Error("Name the agent");
-    const { picture, instructions } = input;
     // A shared agent has no key to keep; it is a new identity that carries
     // what was shared, as a brought-over one does.
-    const agent = await this.add(
+    return this.add(
       type,
       async (native, destination, owner) => ({
         agent: await native.create(destination, owner, type, name),
@@ -4957,8 +4963,38 @@ export class AgentsService extends Service implements Agents {
           ? { attention: input.attention, strict: true }
           : {}),
       },
+      binding,
     );
-    return { agent, notes: [] };
+  }
+
+  async importTeam(
+    { members, ...team }: SharedTeamInput,
+    onMade: (index: number, agent: Agent) => void,
+  ) {
+    if (!this.native) throw new Error("Agents run only in the desktop app");
+    // Every member and the team land here, whatever is opened meanwhile.
+    const binding = this.selectedBinding();
+    const origin = this.selectedOrigin();
+    const settled = () => {
+      if (this.selectedOrigin() !== origin)
+        throw new Error("Community changed");
+    };
+    // Refuses, before any agent is made, a team Save would refuse.
+    if (!team.name.trim()) throw new Error("Name the team");
+    this.newTeamHome(origin);
+    const pubkeys: string[] = [];
+    for (const [index, member] of members.entries()) {
+      if (typeof member === "string") {
+        pubkeys.push(member);
+        continue;
+      }
+      settled();
+      const agent = await this.addShared(member, binding);
+      onMade(index, agent);
+      pubkeys.push(agent.pubkey);
+    }
+    settled();
+    return this.saveTeam({ ...team, members: pubkeys });
   }
 
   /** Takes over an identity an earlier agent system saved. One deleted here
