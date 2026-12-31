@@ -1072,6 +1072,9 @@ export class AgentsService extends Service implements Agents {
   private readonly teamMoves: TeamMoves;
   /** Local teams with a move running. */
   private readonly moving = new Set<string>();
+  /** Agents a team import made whose settings are not saved yet, by its
+   * draft, community and place, so a retry finishes them. */
+  private readonly unsettled = new Map<string, AgentIdentity>();
   /** Local teams kept from moving, as while their editor has a draft: how
    * many holds each has. */
   private readonly held = new Map<string, number>();
@@ -4944,7 +4947,13 @@ export class AgentsService extends Service implements Agents {
     return { agent: await this.addShared(input), notes: [] };
   }
 
-  private async addShared(input: SharedAgentInput, binding?: Binding) {
+  /** With `once`, a try that failed to save the new agent's settings throws,
+   * and the next with the same key finishes that agent. */
+  private async addShared(
+    input: SharedAgentInput,
+    binding?: Binding,
+    once?: string,
+  ) {
     const { type, picture, instructions } = input;
     const name = input.name.trim();
     if (!name) throw new Error("Name the agent");
@@ -4952,16 +4961,23 @@ export class AgentsService extends Service implements Agents {
     // what was shared, as a brought-over one does.
     return this.add(
       type,
-      async (native, destination, owner) => ({
-        agent: await native.create(destination, owner, type, name),
-        ...(instructions?.trim() ? { carry: { instructions } } : {}),
-      }),
+      async (native, destination, owner) => {
+        const earlier = once && this.unsettled.get(once);
+        const agent =
+          earlier && earlier.type === type
+            ? earlier
+            : await native.create(destination, owner, type, name);
+        if (once) this.unsettled.set(once, agent);
+        return {
+          agent,
+          ...(instructions?.trim() ? { carry: { instructions } } : {}),
+        };
+      },
       {
         picture,
         ...(input.config !== undefined ? { config: input.config } : {}),
-        ...(input.attention
-          ? { attention: input.attention, strict: true }
-          : {}),
+        ...(input.attention && { attention: input.attention }),
+        ...((input.attention || once) && { strict: true }),
       },
       binding,
     );
@@ -4989,7 +5005,18 @@ export class AgentsService extends Service implements Agents {
         continue;
       }
       settled();
-      const agent = await this.addShared(member, binding);
+      const once = [team.draft, origin, index].join("\n");
+      let agent: Agent;
+      try {
+        agent = await this.addShared(member, binding, once);
+      } catch (cause) {
+        if (!this.unsettled.has(once)) throw cause;
+        throw new Error(
+          `${member.name} was added, but its settings and instructions could not be saved. Try again to finish.`,
+          { cause },
+        );
+      }
+      this.unsettled.delete(once);
       onMade(index, agent);
       pubkeys.push(agent.pubkey);
     }

@@ -5,6 +5,7 @@ import {
   agentSnapshot,
   checkText,
   credentialLike,
+  MAX_JSON_BYTES,
   manifestPng,
   readAgent,
   readManifest,
@@ -46,12 +47,16 @@ export function shareableTeam(
       });
     }
   }
+  const copy: SharedTeam = {
+    name: team.name,
+    instructions: team.instructions,
+    members: shared.map(({ definition }) => definition),
+  };
+  // Each agent is within its own limit, but the file has one for them all.
+  if (new Blob([teamSnapshotJson(copy)]).size > MAX_JSON_BYTES)
+    throw new Error("Its agents’ instructions are too long to share together.");
   return {
-    team: {
-      name: team.name,
-      instructions: team.instructions,
-      members: shared.map(({ definition }) => definition),
-    } satisfies SharedTeam,
+    team: copy,
     agents: shared.map(({ agent }) => agent),
     left,
   };

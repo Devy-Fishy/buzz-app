@@ -750,7 +750,8 @@ it("imports a shared agent as a new identity with its name and picture, adopting
 });
 
 it("makes a shared team of new agents, and a retry finishes it without making any twice", async () => {
-  const { service, native } = await setup();
+  const storage = memoryStorage();
+  const { service, native } = await setup({ storage });
   const members = ["Ada", "Bo"].map((name) => ({
     type: "example/echo",
     name,
@@ -776,6 +777,13 @@ it("makes a shared team of new agents, and a retry finishes it without making an
   await expect(run()).rejects.toThrow("Keychain is locked");
   expect(service.snapshot().teams).toEqual([]);
   expect([...made.keys()]).toEqual([0]);
+  // Bo is made, but not finished without its instructions.
+  vi.spyOn(storage, "setItem").mockImplementationOnce(() => {
+    throw new Error("QuotaExceededError");
+  });
+  await expect(run()).rejects.toThrow("Bo was added, but its settings");
+  expect(service.snapshot().teams).toEqual([]);
+  expect([...made.keys()]).toEqual([0]);
   const team = await run();
   expect(calls).toBe(3);
   expect(team).toMatchObject({
@@ -783,6 +791,7 @@ it("makes a shared team of new agents, and a retry finishes it without making an
     instructions: "Ada leads.",
     members: [made.get(0), made.get(1)],
   });
+  expect(storage.getItem(`buzz.agent.v1:${made.get(1)}`)).toContain("I am Bo.");
   expect(service.snapshot().teams).toHaveLength(1);
 });
 

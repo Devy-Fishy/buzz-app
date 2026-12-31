@@ -24,7 +24,7 @@ export type SharedDefinition = Omit<SharedAgent, "id" | "owner">;
 export type SnapshotDefinition = SharedDefinition &
   Readonly<{ attention?: ImportedAttention }>;
 
-const MAX_JSON_BYTES = 5 * 1024 * 1024;
+export const MAX_JSON_BYTES = 5 * 1024 * 1024;
 export const MAX_PNG_BYTES = 10 * 1024 * 1024;
 const PNG = [137, 80, 78, 71, 13, 10, 26, 10];
 const decoder = new TextDecoder("utf-8", { fatal: true });
