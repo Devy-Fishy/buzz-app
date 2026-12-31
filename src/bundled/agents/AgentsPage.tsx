@@ -59,6 +59,11 @@ import {
   SharedImportDialog,
 } from "./AgentBrowse";
 import { AgentShareDialog } from "./AgentShareDialog";
+import {
+  readTeamSnapshot,
+  type SharedTeam,
+} from "../../features/agents/team-share";
+import { TeamImportDialog } from "./TeamImportDialog";
 import { TeamShareDialog } from "./TeamShareDialog";
 import type { SharedAgent } from "../../features/agents/shared-agents";
 import { AgentCard, AgentPortrait, TeamCard } from "./AgentCard";
@@ -295,10 +300,6 @@ export function AgentsPage({
   };
   const joinable = agents.joinable();
   const agentImports = [...joinable, ...(legacy?.agents ?? [])];
-  const discoveryIncomplete = !legacy || legacy.warnings.length > 0;
-  const canImportTeam =
-    discoveryIncomplete ||
-    legacy.teams.length + teamsToJoin(snapshot.teams, joinable).length > 0;
   const firstAgent = snapshot.status === "ready" && !snapshot.agents.length;
   const [localProviderKey, setLocalProviderKey] = useState<string>();
   const routed = !!navigation && !!navigator;
@@ -689,11 +690,10 @@ export function AgentsPage({
         >
           <PlusIcon size={16} aria-hidden="true" /> Create a new team
         </MenuItem>
-        {canImportTeam && (
-          <MenuItem onClick={() => setFlow("import-team")}>
-            <DownloadIcon size={16} aria-hidden="true" /> Import a team
-          </MenuItem>
-        )}
+        {/* Even when discovery finds nothing, a file can be imported. */}
+        <MenuItem onClick={() => setFlow("import-team")}>
+          <DownloadIcon size={16} aria-hidden="true" /> Import a team
+        </MenuItem>
       </MenuPopup>
     </MenuRoot>
   );
@@ -2381,9 +2381,12 @@ function ImportAgents({
           }}
         />
       )}
-      {only === "agents" && (
-        <FileImport agents={agents} types={types} onImported={onImported} />
-      )}
+      <FileImport
+        agents={agents}
+        types={types}
+        only={only}
+        onImported={onImported}
+      />
     </div>
   );
 }
@@ -2627,26 +2630,33 @@ function ImportRow({
   );
 }
 
-/** An exported `.agent.json` or `.agent.png`, imported as a new agent. */
+/** An exported `.agent.json` or `.agent.png`, imported as a new agent, or a
+ * `.team.json` or `.team.png`, imported as a new team of new agents. */
 function FileImport({
   agents,
   types,
+  only,
   onImported,
 }: {
   agents: Agents;
   types: readonly RegisteredAgentType[];
+  only: "agents" | "teams";
   onImported(): void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [shared, setShared] = useState<SnapshotDefinition>();
+  const [team, setTeam] = useState<SharedTeam>();
   const [error, setError] = useState("");
   const read = async (file: File) => {
     setError("");
     try {
-      setShared(await readSnapshot(file));
+      if (only === "teams") setTeam(await readTeamSnapshot(file));
+      else setShared(await readSnapshot(file));
     } catch (reason) {
-      setError(`Failed to read agent snapshot file. ${message(reason)}`);
+      setError(
+        `Failed to read ${only === "teams" ? "team" : "agent"} snapshot file. ${message(reason)}`,
+      );
     }
   };
   return (
@@ -2656,7 +2666,11 @@ function FileImport({
     >
       <InlineHeader
         title="Import snapshot"
-        subtitle="A new agent will be created with a fresh keypair. The imported agent is independent of the source — identity never travels."
+        subtitle={
+          only === "teams"
+            ? "Each of the team’s agents will be created with a fresh keypair. The imported team is independent of the source — identity never travels."
+            : "A new agent will be created with a fresh keypair. The imported agent is independent of the source — identity never travels."
+        }
       />
       <Button
         ref={trigger}
@@ -2693,6 +2707,19 @@ function FileImport({
             onImported();
           }}
           onClose={() => setShared(undefined)}
+          finalFocus={trigger}
+        />
+      )}
+      {team && (
+        <TeamImportDialog
+          shared={team}
+          agents={agents}
+          types={types}
+          onImported={() => {
+            setTeam(undefined);
+            onImported();
+          }}
+          onClose={() => setTeam(undefined)}
           finalFocus={trigger}
         />
       )}

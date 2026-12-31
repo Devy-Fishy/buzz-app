@@ -609,6 +609,87 @@ export function NoImportTypes({
   );
 }
 
+/** What a shared agent will run on here: a type's key, or "" while none is
+ * chosen, and that type's config. */
+export type SharedHarness = Readonly<{ type: string; config?: unknown }>;
+
+/** The first of `types` that can run `shared` as it was shared. */
+export function sharedHarness(
+  shared: SharedDefinition,
+  types: readonly RegisteredAgentType[],
+): SharedHarness {
+  for (const type of types) {
+    const config = type.importShared?.(shared);
+    if (config !== undefined) return { type: type.key, config };
+  }
+  return { type: "" };
+}
+
+/** Chooses the harness and model a shared agent is imported with. */
+export function HarnessChooser({
+  shared,
+  types,
+  value,
+  disabled,
+  onChange,
+}: {
+  shared: SharedDefinition;
+  types: readonly RegisteredAgentType[];
+  value: SharedHarness;
+  disabled: boolean;
+  onChange(value: SharedHarness): void;
+}) {
+  const { type, config } = value;
+  const Model = types.find((item) => item.key === type)?.CreateModel;
+  const choose = (key: string) => {
+    const next = types.find((item) => item.key === key);
+    onChange({
+      type: key,
+      config: next?.importShared?.(shared) ?? next?.defaults().config,
+    });
+  };
+  return (
+    <SettingsGroup>
+      <PreferenceRow
+        title="Harness"
+        trailing={
+          <Select
+            label="Harness"
+            variant="compact"
+            align="end"
+            placeholder="Choose"
+            value={type}
+            disabled={disabled}
+            groups={[
+              {
+                label: "",
+                options: types.map((item) => ({
+                  value: item.key,
+                  label: item.title,
+                })),
+              },
+            ]}
+            onValueChange={choose}
+          />
+        }
+      />
+      {Model && (
+        <PreferenceRow
+          title="Model"
+          trailing={
+            <Model
+              key={type}
+              config={config}
+              disabled={disabled}
+              onChange={(config) => onChange({ type, config })}
+            />
+          }
+        />
+      )}
+    </SettingsGroup>
+  );
+}
+
 export function SharedImportDialog({
   shared,
   agents,
@@ -625,27 +706,19 @@ export function SharedImportDialog({
 }) {
   const { snapshot, types: known } = useAgents(agents);
   const body = useRef<HTMLDivElement>(null);
-  const [initial] = useState(() => {
-    for (const type of types) {
-      const config = type.importShared?.(shared);
-      if (config !== undefined) return { key: type.key, config };
-    }
-    return undefined;
-  });
-  const [type, setType] = useState(initial?.key ?? "");
-  const [config, setConfig] = useState<unknown>(initial?.config);
+  const [initial] = useState(() => sharedHarness(shared, types));
+  const [{ type, config }, setHarness] = useState(initial);
   const [instructions, setInstructions] = useState(shared.instructions);
   const [pending, setPending] = useState(false);
   // Anything changed from what was shared; Undo brings it back.
   const edited =
-    type !== (initial?.key ?? "") ||
-    JSON.stringify(config) !== JSON.stringify(initial?.config) ||
+    type !== initial.type ||
+    JSON.stringify(config) !== JSON.stringify(initial.config) ||
     instructions !== shared.instructions;
   const undo = () => {
     // Undo goes with the edit; focus starts over at the first field.
     flushSync(() => {
-      setType(initial?.key ?? "");
-      setConfig(initial?.config);
+      setHarness(initial);
       setInstructions(shared.instructions);
       setError("");
     });
@@ -670,12 +743,6 @@ export function SharedImportDialog({
     refused = reason instanceof Error ? reason.message : String(reason);
   }
   const chosen = types.find((item) => item.key === type);
-  const Model = chosen?.CreateModel;
-  const choose = (key: string) => {
-    const next = types.find((item) => item.key === key);
-    setType(key);
-    setConfig(next?.importShared?.(shared) ?? next?.defaults().config);
-  };
   const run = async () => {
     if (!chosen || pending || refused) return;
     setPending(true);
@@ -764,44 +831,13 @@ export function SharedImportDialog({
             }
           />
         ) : (
-          <SettingsGroup>
-            <PreferenceRow
-              title="Harness"
-              trailing={
-                <Select
-                  label="Harness"
-                  variant="compact"
-                  align="end"
-                  placeholder="Choose"
-                  value={type}
-                  disabled={pending}
-                  groups={[
-                    {
-                      label: "",
-                      options: types.map((item) => ({
-                        value: item.key,
-                        label: item.title,
-                      })),
-                    },
-                  ]}
-                  onValueChange={choose}
-                />
-              }
-            />
-            {Model && (
-              <PreferenceRow
-                title="Model"
-                trailing={
-                  <Model
-                    key={type}
-                    config={config}
-                    disabled={pending}
-                    onChange={setConfig}
-                  />
-                }
-              />
-            )}
-          </SettingsGroup>
+          <HarnessChooser
+            shared={shared}
+            types={types}
+            value={{ type, config }}
+            disabled={pending}
+            onChange={setHarness}
+          />
         )}
         <AgentInstructions
           value={instructions}

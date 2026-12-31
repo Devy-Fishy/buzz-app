@@ -74,6 +74,7 @@ import { AgentSettings } from "../../app/AgentSettings";
 import { registerNavigationShortcuts } from "../../app/shortcuts";
 import { ShortcutsService } from "../../features/shortcuts/service";
 import { useAgentSaveState } from "../../features/agents/AgentSaveButton";
+import { teamSnapshotJson } from "../../features/agents/team-share";
 import { AgentsPage } from "./AgentsPage";
 
 vi.mock("../../features/profiles/avatar-upload", async (actual) => ({
@@ -2420,28 +2421,70 @@ it("offers New team on Your teams with create and import, but no marketplace", a
   expect(screen.getByRole("form", { name: "New team" })).toBeInTheDocument();
 });
 
-it("hides Import a team when there is nothing to import, and keeps Import an agent for files", async () => {
+it("imports a team from a file when there is nothing else to import", async () => {
   const user = userEvent.setup();
-  const { agents } = setup([agent("Ada", 1)], { found: [] });
+  const { agents } = setup([agent("Ada", 1)], {
+    found: [],
+    more: [
+      {
+        key: "test/scout",
+        title: "Scout",
+        defaults: () => ({ config: {} }),
+        importShared: () => ({}),
+      } as unknown as RegisteredAgentType,
+    ],
+  });
   await act(async () => {
     await agents.portable.mock.results[0]?.value;
   });
-  await user.click(screen.getByRole("tab", { name: "Your teams" }));
-  await user.click(screen.getByRole("button", { name: "New team" }));
-  expect(
-    await screen.findByRole("menuitem", { name: "Create a new team" }),
-  ).toBeInTheDocument();
-  expect(
-    screen.queryByRole("menuitem", { name: "Import a team" }),
-  ).not.toBeInTheDocument();
-  await user.keyboard("{Escape}");
-  await user.click(screen.getByRole("tab", { name: "Your agents" }));
-  await user.click(screen.getByRole("button", { name: "New agent" }));
-  await user.click(
-    await screen.findByRole("menuitem", { name: "Import an agent" }),
+  await openImport(user);
+  const dialog = screen.getByRole("dialog", { name: "Import a team" });
+  const upload = (text: string) =>
+    user.upload(
+      within(dialog).getByLabelText("Choose file"),
+      new File([text], "Crew.team.json", { type: "application/json" }),
+    );
+  // An agent's file is not a team's.
+  await upload(JSON.stringify({ format: "buzz-agent-snapshot", version: 1 }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+    "Failed to read team snapshot file. Unsupported snapshot format.",
   );
-  const dialog = screen.getByRole("dialog", { name: "Import an agent" });
-  expect(within(dialog).getByLabelText("Choose file")).toBeInTheDocument();
+  await upload(
+    teamSnapshotJson({
+      name: "Crew",
+      instructions: "Bea leads.",
+      members: [
+        {
+          name: "Bea",
+          instructions: "Scout ahead.",
+          runtime: "scout",
+          model: "",
+        },
+      ],
+    }),
+  );
+  const confirmation = await screen.findByRole("dialog", { name: "Crew" });
+  expect(within(confirmation).getByDisplayValue("Bea leads.")).toBeVisible();
+  expect(within(confirmation).getByDisplayValue("Scout ahead.")).toBeVisible();
+  await user.click(
+    within(confirmation).getByRole("button", { name: "Import" }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "Import a team" }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(agents.importTeam).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      name: "Crew",
+      members: [expect.objectContaining({ type: "test/scout", name: "Bea" })],
+    }),
+    expect.any(Function),
+  );
+  expect(screen.getByRole("tab", { name: "Your teams" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
 });
 
 it("offers a first agent from a file when discovery finds nothing", async () => {
