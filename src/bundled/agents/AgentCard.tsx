@@ -216,8 +216,36 @@ export function TeamCrew({ members }: { members: readonly TeamMember[] }) {
   );
 }
 
-/** A team as a card that opens it: its first members' portraits, its name,
- * and who is on it. */
+/** A team's card face: its first members' portraits, its name, and who is on
+ * it. */
+export function TeamCardContent({
+  name,
+  members,
+  sharer,
+}: {
+  /** As shown, such as with a search's match underlined. */
+  name: ReactNode;
+  members: readonly TeamMember[];
+  /** Who shared it, when known. */
+  sharer?: string | undefined;
+}) {
+  return (
+    <>
+      <TeamCrew members={members} />
+      <span className={`${styles.name} text-label`}>{name}</span>
+      {sharer && (
+        <span className={`${styles.sharer} text-body-sm`}>by {sharer}</span>
+      )}
+      <span className={styles.detail}>
+        <span className={styles.detailText}>
+          {members.map((member) => member.name).join(", ") || "No members"}
+        </span>
+      </span>
+    </>
+  );
+}
+
+/** A team as a card that opens it. */
 export function TeamCard({
   name,
   members,
@@ -238,13 +266,7 @@ export function TeamCard({
         aria-label={name}
         onClick={onOpen}
       >
-        <TeamCrew members={members} />
-        <span className={`${styles.name} text-label`}>{name}</span>
-        <span className={styles.detail}>
-          <span className={styles.detailText}>
-            {members.map((member) => member.name).join(", ") || "No members"}
-          </span>
-        </span>
+        <TeamCardContent name={name} members={members} />
       </SurfaceButton>
       <div className={styles.menu}>{menu}</div>
     </div>

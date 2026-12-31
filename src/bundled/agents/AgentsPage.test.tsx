@@ -4210,7 +4210,9 @@ it("opens marketplace beside Your teams without a modal", async () => {
   await user.click(screen.getByRole("tab", { name: "Marketplace" }));
   expect(
     screen.getByRole("tabpanel", { name: "Marketplace" }),
-  ).toHaveTextContent("Connect to a community to browse shared agents.");
+  ).toHaveTextContent(
+    "Connect to a community to browse shared agents and teams.",
+  );
   expect(
     screen.queryByRole("dialog", { name: "Marketplace" }),
   ).not.toBeInTheDocument();
@@ -6809,6 +6811,85 @@ it("opens a Marketplace tile in the profile pane and returns focus on close and 
     );
     expect(view.agents.port).toHaveBeenCalledWith(
       expect.objectContaining({ type: "test/shared", config: {} }),
+    );
+  } finally {
+    view.unmount();
+    owner.dispose();
+  }
+});
+
+it("shows what a Marketplace team would follow, and adds it to Your teams", async () => {
+  const user = userEvent.setup();
+  const view = setup([], {
+    more: [
+      {
+        key: "test/shared",
+        id: "shared",
+        title: "Shared",
+        defaults: () => ({ config: {} }),
+        importShared: () => ({}),
+      } as unknown as RegisteredAgentType,
+    ],
+  });
+  const owner = createRelaySession(null);
+  const session = {
+    ...owner.session,
+    read: vi.fn().mockResolvedValue([
+      {
+        id: "ab".repeat(32),
+        pubkey: "cd".repeat(32),
+        kind: 30178,
+        created_at: 1,
+        tags: [
+          ["d", "crew"],
+          ["shared", "true"],
+        ],
+        content: JSON.stringify({
+          v: 1,
+          name: "Night crew",
+          instructions: "Hand over at dawn.",
+          members: [
+            { display_name: "Ada", system_prompt: "Triage incidents." },
+            { display_name: "Bo", system_prompt: "Write the report." },
+          ],
+        }),
+      },
+    ]),
+  };
+  const snapshot = { status: "ready" as const, generation: 1, session };
+  const relay = { ...view.relay, snapshot: () => snapshot };
+  try {
+    view.rerender(<AgentsPage agents={view.agents} relay={relay} />);
+    await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+    const tile = await screen.findByRole("button", { name: "Night crew" });
+    await user.click(tile);
+    const details = (name: string) => screen.getByRole("region", { name });
+    expect(details("Team instructions")).toHaveTextContent(
+      "Hand over at dawn.",
+    );
+    expect(details("Ada")).toHaveTextContent("Triage incidents.");
+    expect(details("Bo")).toHaveTextContent("Write the report.");
+    await user.click(
+      screen.getByRole("button", { name: "Close Night crew tab" }),
+    );
+    expect(tile).toHaveFocus();
+
+    await user.click(tile);
+    await user.click(screen.getByRole("button", { name: "Add team" }));
+    const dialog = screen.getByRole("dialog", { name: "Night crew" });
+    await user.click(within(dialog).getByRole("button", { name: "Import" }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole("tab", { name: "Your teams" })).toHaveFocus(),
+    );
+    expect(view.agents.importTeam).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        name: "Night crew",
+        members: [
+          expect.objectContaining({ name: "Ada" }),
+          expect.objectContaining({ name: "Bo" }),
+        ],
+      }),
+      expect.any(Function),
     );
   } finally {
     view.unmount();

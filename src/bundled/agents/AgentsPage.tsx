@@ -56,6 +56,8 @@ import {
   NoImportTypes,
   SharedAgentPanel,
   type SharedAgentSelection,
+  type SharedSelection,
+  type SharedTeamSelection,
   SharedImportDialog,
 } from "./AgentBrowse";
 import { AgentShareDialog } from "./AgentShareDialog";
@@ -64,6 +66,7 @@ import {
   type SharedTeam,
 } from "../../features/agents/team-share";
 import { TeamImportDialog } from "./TeamImportDialog";
+import { SharedTeamPanel } from "./SharedTeamPanel";
 import { TeamShareDialog } from "./TeamShareDialog";
 import type { SharedAgent } from "../../features/agents/shared-agents";
 import { AgentCard, AgentPortrait, TeamCard } from "./AgentCard";
@@ -234,8 +237,7 @@ export function AgentsPage({
     connection.status === "ready" ? connection.session.channels : undefined,
   );
   const [tab, setTab] = useState<Tab>("yours");
-  const [sharedSelection, setSharedSelection] =
-    useState<SharedAgentSelection>();
+  const [sharedSelection, setSharedSelection] = useState<SharedSelection>();
   // The Marketplace's search, kept as you switch tabs.
   const [marketplaceQuery, setMarketplaceQuery] = useState("");
   const catalog = useSharedCatalog(
@@ -249,6 +251,8 @@ export function AgentsPage({
     sharedSelection?.session === connection.session
       ? sharedSelection
       : undefined;
+  const sharedId =
+    shared && ("listing" in shared ? shared.listing : shared.agent).id;
   // Commit first: a narrow layout hides the list, and its tile, while open.
   const closeShared = () => {
     flushSync(() => setSharedSelection(undefined));
@@ -573,15 +577,29 @@ export function AgentsPage({
     setFlow(undefined);
     changeTab(next);
   };
-  const returnToAgents = returnTo("yours");
   // The listing and its trigger go with it, so focus follows to the tab now
   // shown.
-  const leaveListing = () => {
+  const leaveListing = (next: "yours" | "teams" = "yours") => {
     flushSync(() => {
       setSharedSelection(undefined);
-      returnToAgents();
+      returnTo(next)();
     });
-    document.getElementById("agents-yours-tab")?.focus();
+    document.getElementById(`agents-${next}-tab`)?.focus();
+  };
+  // A published agent's or team's toast opens it where everyone else finds it.
+  const viewListing = (
+    item:
+      | Pick<SharedAgentSelection, "agent">
+      | Pick<SharedTeamSelection, "listing">,
+  ) => {
+    if (connection.status !== "ready") return;
+    sharedTrigger.current = null;
+    changeTab("marketplace");
+    setSharedSelection({
+      ...item,
+      session: connection.session,
+      community: connection.origin,
+    });
   };
 
   const toolbarAction =
@@ -659,7 +677,7 @@ export function AgentsPage({
       )}
     </div>
   );
-  // Teams have no marketplace, so New team offers only making and importing.
+  // The Marketplace has its own tab, so New team only makes and imports.
   const newTeamMenu = (
     <MenuRoot onOpenChange={refreshOnOpen}>
       <MenuTrigger
@@ -725,17 +743,7 @@ export function AgentsPage({
       onRemoved: removed,
       busy: unsaved.saving,
       newAgent: !toolbarAction && starts,
-      // A published agent's toast opens it where everyone else finds it.
-      onViewListing: (agent: SharedAgent) => {
-        if (connection.status !== "ready") return;
-        sharedTrigger.current = null;
-        changeTab("marketplace");
-        setSharedSelection({
-          agent,
-          session: connection.session,
-          community: connection.origin,
-        });
-      },
+      onViewListing: (agent: SharedAgent) => viewListing({ agent }),
     };
     return connection.status === "ready" ? (
       <DefaultAgentInventory
@@ -940,7 +948,7 @@ export function AgentsPage({
             <AgentBrowse
               relay={relay}
               query={marketplaceQuery}
-              selectedId={shared?.agent.id}
+              selectedId={sharedId}
               onSelect={(selection, trigger) => {
                 sharedTrigger.current = trigger;
                 setSharedSelection(selection);
@@ -1016,30 +1024,52 @@ export function AgentsPage({
             </div>
           </Panel>
         </div>
-        {shared && tab === "marketplace" && (
+        {shared && sharedId && tab === "marketplace" && (
           <aside className={styles.side}>
             {split.handle}
-            <Panel flat aria-label="Shared agent profile">
+            <Panel
+              flat
+              aria-label={
+                "listing" in shared
+                  ? "Shared team profile"
+                  : "Shared agent profile"
+              }
+            >
               <PanelWorkspace
-                value={shared.agent.id}
+                value={sharedId}
                 select={() => {}}
                 items={[
                   {
-                    id: shared.agent.id,
-                    label: shared.agent.name,
+                    id: sharedId,
+                    label:
+                      "listing" in shared
+                        ? shared.listing.team.name
+                        : shared.agent.name,
                     close: closeShared,
-                    content: (
-                      <SharedAgentPanel
-                        key={shared.agent.id}
-                        selection={shared}
-                        agents={agents}
-                        types={runnable}
-                        onImported={leaveListing}
-                        // Stays on the listing if an unsaved draft is kept.
-                        onOpen={(agent) => browse(agent.pubkey, leaveListing)}
-                        openSettings={openSettings}
-                      />
-                    ),
+                    content:
+                      "listing" in shared ? (
+                        <SharedTeamPanel
+                          key={sharedId}
+                          selection={shared}
+                          agents={agents}
+                          types={runnable}
+                          onImported={() => leaveListing("teams")}
+                          openSettings={openSettings}
+                        />
+                      ) : (
+                        <SharedAgentPanel
+                          key={sharedId}
+                          selection={shared}
+                          agents={agents}
+                          types={runnable}
+                          onImported={() => leaveListing()}
+                          // Stays on the listing if an unsaved draft is kept.
+                          onOpen={(agent) =>
+                            browse(agent.pubkey, () => leaveListing())
+                          }
+                          openSettings={openSettings}
+                        />
+                      ),
                   },
                 ]}
               />
