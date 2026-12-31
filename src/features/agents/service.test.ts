@@ -36799,8 +36799,11 @@ describe("synced teams", () => {
 
     it("moves a listed team once its listing elsewhere is down, and keeps the one where it moves", async () => {
       const t = await local([{ ...mine, members: [alder] }], ["local-1"]);
-      const channels = teamChannels();
       const other = "https://other.example.test";
+      // Published there again while the move saves, it comes down too.
+      const channels = teamChannels(async () => {
+        await published(t.storage, other);
+      });
       await published(t.storage, other);
       const kept = await published(t.storage, home);
       const f = await setup({ identities: [here(alder)], storage: t.storage });

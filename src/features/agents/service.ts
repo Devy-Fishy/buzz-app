@@ -8285,6 +8285,8 @@ export class AgentsService extends Service implements Agents {
             { base: { head: copy.revision, members: copy.members } },
           );
         }
+        // Again, for one published while this ran.
+        await this.unlistTeam(local, origin);
         // A draft begun meanwhile keeps the team here; its release moves it.
         if (this.held.has(localId)) {
           await journal();
