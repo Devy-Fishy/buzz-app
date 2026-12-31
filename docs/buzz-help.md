@@ -657,6 +657,16 @@ if that desktop app is up and running.
 - **Marketplace**: **Agents → Marketplace** lists agents others shared, with
   who shared each. Its search finds them by name, who shared them, or what
   they do.
+- **Sharing teams**: a team card's three dot menu, or a right-click, has
+  **Open settings**, **Share team** and **Delete agent team**. **Share team**
+  sends people or channels a copy of the team and its agents, or exports it as
+  a `.team.png` card or `.team.json` file. Every agent's instructions go with
+  it; memories and chats don't. Agents that can't be shared, or aren't set up in
+  this community, are left out, and the dialog says so. To add a team, choose
+  **Add team** on its card in a message, or **New team → Import a team** and
+  pick the file. If an import stops partway, trying again finishes the same
+  team. Later changes don't sync. Deleting a team keeps its agents. Teams can't
+  be published to the Marketplace.
 - **Workspace lookup.** An agent running in Buzz Desktop can find the workspace
   you filed the current conversation in and list the conversations it can read
   in one of your workspaces. Ask from your direct message with the agent or
