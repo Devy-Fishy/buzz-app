@@ -654,9 +654,9 @@ if that desktop app is up and running.
   model control beside **Send**. It applies to the next message, or in a Solo
   chat until you reset it. Providers marked **(gateway)** use your community's
   model gateway while the agent is connected to it.
-- **Marketplace**: **Agents → Marketplace** lists agents others shared, with
-  who shared each. Its search finds them by name, who shared them, or what
-  they do.
+- **Marketplace**: **Agents → Marketplace** lists agents and teams others
+  shared, with who shared each. Its search finds them by name, who shared
+  them, or what they do. A team's search also covers its agents.
 - **Sharing teams**: a team card's three dot menu, or a right-click, has
   **Open settings**, **Share team** and **Delete agent team**. **Share team**
   sends people or channels a copy of the team and its agents, or exports it as
@@ -665,8 +665,15 @@ if that desktop app is up and running.
   this community, are left out, and the dialog says so. To add a team, choose
   **Add team** on its card in a message, or **New team → Import a team** and
   pick the file. If an import stops partway, trying again finishes the same
-  team. Later changes don't sync. Deleting a team keeps its agents. Teams can't
-  be published to the Marketplace.
+  team. Later changes don't sync. Deleting a team keeps its agents.
+- **Publishing a team**: turn on **Publish to Marketplace** in **Share team**
+  and choose **Done**. Anyone in your community can then read every agent's
+  instructions and add a copy of the team and its agents. Memories and chats
+  stay with you. After you change the team, choose **Update Marketplace** to
+  publish the new version. Turn the switch off and choose **Done**, or delete
+  the team, to remove the listing. To add a published team, select it in
+  **Agents → Marketplace** and choose **Add team**. A team too big to list
+  can still be sent or exported, and the dialog says why it can't be published.
 - **Workspace lookup.** An agent running in Buzz Desktop can find the workspace
   you filed the current conversation in and list the conversations it can read
   in one of your workspaces. Ask from your direct message with the agent or
