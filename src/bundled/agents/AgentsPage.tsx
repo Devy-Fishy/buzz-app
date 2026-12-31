@@ -59,6 +59,7 @@ import {
   SharedImportDialog,
 } from "./AgentBrowse";
 import { AgentShareDialog } from "./AgentShareDialog";
+import { TeamShareDialog } from "./TeamShareDialog";
 import type { SharedAgent } from "../../features/agents/shared-agents";
 import { AgentCard, AgentPortrait, TeamCard } from "./AgentCard";
 import { AgentInventoryDrag, DraggableAgentRow } from "./AgentInventoryDrag";
@@ -2733,6 +2734,32 @@ function Teams({
   historyPresentation?: HistoryPresentation | undefined;
   newTeam: ReactNode;
 }) {
+  const [sharing, setSharing] = useState<string>();
+  // Kept whole, as a local team leaves `teams` once its delete starts.
+  const [deleting, setDeleting] = useState<Team>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const deleted = useRef(false);
+  const askDelete = (item?: Team) => {
+    deleted.current = false;
+    setError("");
+    setDeleting(item);
+  };
+  const remove = async (item: Team) => {
+    if (pending) return;
+    setPending(true);
+    setError("");
+    try {
+      await onRemove(item);
+      deleted.current = true;
+      setDeleting(undefined);
+      onSaved(item.id);
+    } catch (reason) {
+      setError(message(reason));
+    } finally {
+      setPending(false);
+    }
+  };
   const team =
     teams.find((item) => item.id === editing) ??
     (removing?.id === editing ? removing : undefined);
@@ -2752,6 +2779,19 @@ function Teams({
       />
     );
   const byKey = new Map(saved.map((agent) => [agent.pubkey, agent]));
+  const shared = teams.find((item) => item.id === sharing);
+  // The "..." button and right-click share one set of actions.
+  const actions = (item: Team) => (
+    <>
+      <MenuItem onClick={() => onEdit(item.id)}>Open settings</MenuItem>
+      {session && (
+        <MenuItem onClick={() => setSharing(item.id)}>Share team</MenuItem>
+      )}
+      <MenuItem tone="danger" onClick={() => askDelete(item)}>
+        Delete agent team
+      </MenuItem>
+    </>
+  );
   return (
     <div className="grid gap-4">
       <div className={cardStyles.grid}>
@@ -2760,23 +2800,115 @@ function Teams({
           <ul className="contents" aria-label="Teams">
             {teams.map((item) => (
               <li key={item.id} className="contents">
-                <TeamCard
+                <CardContextMenu
                   name={item.name}
-                  aria-label={item.name}
-                  members={item.members.flatMap((pubkey) => {
-                    const member = byKey.get(pubkey);
-                    return member
-                      ? [{ ...member, community: member.relay || undefined }]
-                      : [];
-                  })}
-                  onClick={() => onEdit(item.id)}
-                />
+                  card={
+                    <TeamCard
+                      name={item.name}
+                      members={item.members.flatMap((pubkey) => {
+                        const member = byKey.get(pubkey);
+                        return member
+                          ? [
+                              {
+                                ...member,
+                                community: member.relay || undefined,
+                              },
+                            ]
+                          : [];
+                      })}
+                      onOpen={() => onEdit(item.id)}
+                      menu={
+                        <MenuRoot>
+                          <MenuTrigger
+                            render={
+                              <IconButton
+                                aria-label={`Actions for ${item.name}`}
+                                variant="glass-ghost"
+                                size="sm"
+                                icon={<DotsThreeIcon size={16} />}
+                              />
+                            }
+                          />
+                          <MenuPopup align="end">{actions(item)}</MenuPopup>
+                        </MenuRoot>
+                      }
+                    />
+                  }
+                >
+                  {actions(item)}
+                </CardContextMenu>
               </li>
             ))}
           </ul>
         )}
       </div>
+      {shared && session && (
+        <TeamShareDialog
+          team={shared}
+          agents={agents}
+          session={session}
+          onClose={() => setSharing(undefined)}
+        />
+      )}
+      {deleting && (
+        <TeamDelete
+          team={deleting}
+          pending={pending}
+          error={error}
+          // Its card goes with it, so focus moves to the tab now shown.
+          finalFocus={() =>
+            deleted.current
+              ? (document.getElementById("agents-teams-tab") ?? false)
+              : true
+          }
+          onDelete={() => void remove(deleting)}
+          onClose={() => askDelete()}
+        />
+      )}
     </div>
+  );
+}
+
+/** Asks before a team is deleted, from its card's menu or its editor. */
+function TeamDelete({
+  team,
+  pending,
+  error,
+  finalFocus,
+  onDelete,
+  onClose,
+}: {
+  team: Team;
+  pending: boolean;
+  error: string;
+  finalFocus: React.ComponentProps<typeof AlertDialog>["finalFocus"];
+  onDelete(): void;
+  onClose(): void;
+}) {
+  return (
+    <AlertDialog
+      title={`Delete ${team.name}?`}
+      description={`${team.revision ? "It's deleted on all your devices. " : ""}Its agents aren't deleted, but they stop getting its instructions. It can't be undone.`}
+      pending={pending}
+      finalFocus={finalFocus}
+      onClose={onClose}
+      actions={
+        <>
+          <Button disabled={pending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="destructive" loading={pending} onClick={onDelete}>
+            Delete team
+          </Button>
+        </>
+      }
+    >
+      {error && (
+        <p role="alert" className="m-0 text-body-sm text-danger">
+          {error}
+        </p>
+      )}
+    </AlertDialog>
   );
 }
 
@@ -3136,10 +3268,10 @@ function TeamEditor({
         )}
       </div>
       {team && deleting && (
-        <AlertDialog
-          title={`Delete ${team.name}?`}
-          description={`${team.revision ? "It's deleted on all your devices. " : ""}Its agents aren't deleted, but they stop getting its instructions. It can't be undone.`}
+        <TeamDelete
+          team={team}
           pending={pending}
+          error={error}
           // While pending, it closes only with the editor, once the delete
           // ends. The editor also goes if the team is deleted elsewhere, and
           // React has by then cleared Delete team's ref. Either way focus
@@ -3149,28 +3281,9 @@ function TeamEditor({
               ? (document.getElementById("agents-teams-tab") ?? false)
               : deleteButton.current
           }
+          onDelete={() => void act(() => onRemove(team))}
           onClose={() => askDelete(false)}
-          actions={
-            <>
-              <Button disabled={pending} onClick={() => askDelete(false)}>
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                loading={pending}
-                onClick={() => void act(() => onRemove(team))}
-              >
-                Delete team
-              </Button>
-            </>
-          }
-        >
-          {error && (
-            <p role="alert" className="m-0 text-body-sm text-danger">
-              {error}
-            </p>
-          )}
-        </AlertDialog>
+        />
       )}
     </form>
   );

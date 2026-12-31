@@ -1,0 +1,126 @@
+// Share a team: send or export a copy of it with its agents.
+import { agentCardColor } from "../../features/agents/agent-card-color";
+import { useAgents } from "../../features/agents/react";
+import type { Agent, Agents, Team } from "../../features/agents/service";
+import { drawTeamCard } from "../../features/agents/share-card";
+import {
+  shareableTeam,
+  teamSnapshotJson,
+  teamSnapshotPng,
+} from "../../features/agents/team-share";
+import type { RelaySession } from "../../features/relay/session";
+import { type CardArt, loadPicture, message, ShareDialog } from "./ShareDialog";
+
+/** The team's card as PNG bytes. As on an agent's card, pictures that keep it
+ * from being read back give way to initials. */
+async function cardArt(
+  team: Team,
+  agents: readonly Agent[],
+  session: RelaySession,
+): Promise<CardArt | undefined> {
+  const pictures = await Promise.all(
+    agents.map((agent) => loadPicture(agent.picture, session)),
+  );
+  const accentColor = agentCardColor(
+    team.id,
+    pictures.find((picture) => picture),
+  );
+  for (const shown of [pictures, []]) {
+    try {
+      const card = await drawTeamCard({
+        name: team.name,
+        members: agents.map(({ name }, index) => ({
+          name,
+          picture: shown[index],
+        })),
+        accentColor,
+      });
+      return { bytes: new Uint8Array(await card.arrayBuffer()), accentColor };
+    } catch {
+      // Try without the pictures, then give up.
+    }
+  }
+  return undefined;
+}
+
+export function TeamShareDialog({
+  team,
+  agents,
+  session,
+  onClose,
+}: {
+  team: Team;
+  agents: Agents;
+  session: RelaySession;
+  onClose(): void;
+}) {
+  const { snapshot, types } = useAgents(agents);
+  // The members its card shows: those set up in this community.
+  const members = team.members.flatMap(
+    (pubkey) =>
+      snapshot.agents.find(
+        (agent) =>
+          agent.pubkey === pubkey &&
+          agent.place !== "elsewhere" &&
+          !agent.unfinished,
+      ) ?? [],
+  );
+  const missing = team.members.length - members.length;
+  let shared: ReturnType<typeof shareableTeam> | undefined;
+  let refused = "";
+  try {
+    shared = shareableTeam(team, members, (agent) =>
+      types.find((type) => type.key === agent.type),
+    );
+    if (!shared.agents.length) refused = "It has no agents that can be shared.";
+  } catch (reason) {
+    refused = message(reason);
+  }
+  const copy = shared?.agents.length ? shared.team : undefined;
+  const included = shared?.agents ?? [];
+  const left = shared?.left ?? [];
+  return (
+    <ShareDialog
+      noun="team"
+      name={team.name}
+      source={`team-share:${team.id}`}
+      content={copy && teamSnapshotJson(copy)}
+      artKey={included.map((agent) => agent.picture ?? "").join("\n")}
+      file={
+        copy && {
+          png: (artwork) => teamSnapshotPng(copy, artwork),
+          json: () =>
+            new Blob([teamSnapshotJson(copy)], { type: "application/json" }),
+        }
+      }
+      art={() => cardArt(team, included, session)}
+      refused={refused}
+      session={session}
+      onClose={onClose}
+    >
+      {() => (
+        <div className="grid gap-1 text-body-sm text-secondary">
+          {included.length > 0 && (
+            <p className="m-0">
+              Includes {included.map((agent) => agent.name).join(", ")}.
+              Memories and chats stay with you.
+            </p>
+          )}
+          {left.map(({ name, reason }, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: agents may share names; order is stable.
+            <p key={index} className="m-0 text-warning">
+              {name} is left out. {reason}
+            </p>
+          ))}
+          {missing > 0 && (
+            <p className="m-0 text-warning">
+              {missing === 1
+                ? "1 agent isn’t set up in this community, so it’s left out."
+                : `${missing} agents aren’t set up in this community, so they’re left out.`}
+            </p>
+          )}
+        </div>
+      )}
+    </ShareDialog>
+  );
+}

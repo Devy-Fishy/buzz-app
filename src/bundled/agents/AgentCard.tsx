@@ -200,32 +200,53 @@ export function AgentCard({
   );
 }
 
-/** A team as a card: its first members' portraits overlapped, its name, and
- * who is on it. */
+type TeamMember = Portrayed & { community?: string | undefined };
+
+/** A team's first members' portraits, overlapped. */
+export function TeamCrew({ members }: { members: readonly TeamMember[] }) {
+  return (
+    <span className={styles.crew} aria-hidden="true">
+      {members.slice(0, 3).map((member, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: members may share names; order is stable.
+        <span key={index} className={styles.crewPortrait}>
+          <AgentPortrait agent={member} community={member.community} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** A team as a card that opens it: its first members' portraits, its name,
+ * and who is on it. */
 export function TeamCard({
   name,
   members,
+  menu,
+  onOpen,
   ...props
-}: Omit<ComponentProps<typeof SurfaceButton>, "className" | "children"> & {
+}: Omit<ComponentProps<"div">, "className" | "children"> & {
   name: string;
-  members: readonly (Portrayed & { community?: string | undefined })[];
+  members: readonly TeamMember[];
+  menu: ReactNode;
+  onOpen(): void;
 }) {
   return (
-    <SurfaceButton {...props} type="button" className={styles.card}>
-      <span className={styles.crew} aria-hidden="true">
-        {members.slice(0, 3).map((member, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: members may share names; order is stable.
-          <span key={index} className={styles.crewPortrait}>
-            <AgentPortrait agent={member} community={member.community} />
+    <div {...props} className={styles.teamCard}>
+      <SurfaceButton
+        type="button"
+        className={styles.card}
+        aria-label={name}
+        onClick={onOpen}
+      >
+        <TeamCrew members={members} />
+        <span className={`${styles.name} text-label`}>{name}</span>
+        <span className={styles.detail}>
+          <span className={styles.detailText}>
+            {members.map((member) => member.name).join(", ") || "No members"}
           </span>
-        ))}
-      </span>
-      <span className={`${styles.name} text-label`}>{name}</span>
-      <span className={styles.detail}>
-        <span className={styles.detailText}>
-          {members.map((member) => member.name).join(", ") || "No members"}
         </span>
-      </span>
-    </SurfaceButton>
+      </SurfaceButton>
+      <div className={styles.menu}>{menu}</div>
+    </div>
   );
 }
