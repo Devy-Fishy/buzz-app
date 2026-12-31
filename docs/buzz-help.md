@@ -672,9 +672,12 @@ if that desktop app is up and running.
   you change the team, choose **Update Marketplace** to publish the new
   version. To remove the listing, turn the switch off and choose **Done**,
   delete the team, or select the listing in **Agents → Marketplace** and choose
-  **Remove from Marketplace**. Copies people already added stay with them. To
-  add a published team, select it there and choose **Add team**. A team too big to list
-  can still be sent or exported, and the dialog says why it can't be published.
+  **Remove from Marketplace**. If you published it from another computer or
+  account, or have left that community, check the Marketplace after deleting the
+  team and remove it there. Copies people already added stay with them. To add a
+  published team, select it there and choose **Add team**. A team too big to
+  list can still be sent or exported, and the dialog says why it can't be
+  published.
 - **Workspace lookup.** An agent running in Buzz Desktop can find the workspace
   you filed the current conversation in and list the conversations it can read
   in one of your workspaces. Ask from your direct message with the agent or
