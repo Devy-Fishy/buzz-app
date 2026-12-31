@@ -16,6 +16,10 @@ import {
 } from "./agent-share";
 import type { Agent, RegisteredAgentType, Team } from "./service";
 
+/** The most agents a shared team can hold, as importing one makes them all. */
+const MAX_AGENTS = 50;
+const TOO_MANY = `A shared team can have at most ${MAX_AGENTS} agents.`;
+
 /** A shared team, with its agents in order. */
 export type SharedTeam = Readonly<{
   name: string;
@@ -47,6 +51,7 @@ export function shareableTeam(
       });
     }
   }
+  if (shared.length > MAX_AGENTS) throw new Error(TOO_MANY);
   const copy: SharedTeam = {
     name: team.name,
     instructions: team.instructions,
@@ -96,6 +101,7 @@ export async function readTeamSnapshot(file: Blob): Promise<SharedTeam> {
   checkText(name, instructions, "Team");
   if (!Array.isArray(snapshot.members) || !snapshot.members.length)
     throw new Error("The team has no agents.");
+  if (snapshot.members.length > MAX_AGENTS) throw new Error(TOO_MANY);
   const members = snapshot.members.map((member) => {
     const { attention: _, ...definition } = readAgent(record(member));
     return definition;

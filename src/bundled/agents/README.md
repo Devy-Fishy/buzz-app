@@ -31,4 +31,5 @@ Each team's card has a three dot menu (or right-click) with **Open settings**, *
 - If an import stops partway, the dialog lists the agents already added. Try again to finish the same team without duplicates.
 - Everyone gets their own copy. Later changes don't sync.
 - **Delete agent team** removes the team. Its agents stay.
+- A shared team can have at most 50 agents.
 - Teams can't be published to the Marketplace.

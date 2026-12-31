@@ -126,3 +126,15 @@ it("reads a team block/buzz exported, leaving memory and attention behind", asyn
     ),
   ).rejects.toThrow("buzz_team_snapshot");
 });
+
+it("shares and reads at most 50 agents", async () => {
+  const crew = Array.from({ length: 50 }, (_, i) => agent(`Ada${i}`, ""));
+  const { team: shared } = share(crew);
+  const read = (members: typeof shared.members) =>
+    readTeamSnapshot(new Blob([teamSnapshotJson({ ...shared, members })]));
+  expect((await read(shared.members)).members).toHaveLength(50);
+  expect(() => share([...crew, agent("Bo", "")])).toThrow("at most 50");
+  await expect(
+    read([...shared.members, ...shared.members.slice(0, 1)]),
+  ).rejects.toThrow("at most 50");
+});
