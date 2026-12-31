@@ -66,6 +66,7 @@ import {
   type SharedTeam,
 } from "../../features/agents/team-share";
 import { TeamImportDialog } from "./TeamImportDialog";
+import type { SharedTeamListing } from "../../features/agents/team-catalog";
 import { SharedTeamPanel } from "./SharedTeamPanel";
 import { TeamShareDialog } from "./TeamShareDialog";
 import type { SharedAgent } from "../../features/agents/shared-agents";
@@ -972,6 +973,7 @@ export function AgentsPage({
               // as the visit it would end may have moved on meanwhile.
               onDone={() => leaveTeam(() => leave.current.editTeam(undefined))}
               onRemove={removeTeam}
+              onViewListing={(listing) => viewListing({ listing })}
               onSaved={endTeamVisits}
               onBusy={onTeamBusy}
               historyPresentation={
@@ -2769,6 +2771,7 @@ function Teams({
   onEdit,
   onDone,
   onRemove,
+  onViewListing,
   onSaved,
   onBusy,
   historyPresentation,
@@ -2786,6 +2789,8 @@ function Teams({
   /** Closes the editor, asking about its unsaved edits first. */
   onDone(): void;
   onRemove(team: Team): Promise<void>;
+  /** Opens a team just published on its Marketplace listing. */
+  onViewListing(listing: SharedTeamListing): void;
   onSaved(id: string): void;
   onBusy(busy: boolean, dirty: boolean): void;
   historyPresentation?: HistoryPresentation | undefined;
@@ -2913,6 +2918,7 @@ function Teams({
           team={shared}
           agents={agents}
           session={session}
+          onViewListing={onViewListing}
           onClose={() => setSharing(undefined)}
         />
       )}
