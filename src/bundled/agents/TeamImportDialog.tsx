@@ -114,7 +114,7 @@ export function TeamImportDialog({
   const stopped = [
     error.replace(/\.?$/, "."),
     made.size > 0 &&
-      `Added to your agents so far: ${list([...made.values()].map((agent) => agent.name))}. The team isn’t finished.`,
+      `Added to your agents so far: ${list([...made.values()].map((agent) => agent.name))}. The team isn’t finished. Try again before you close this, or importing it later adds them twice.`,
   ]
     .filter(Boolean)
     .join(" ");
