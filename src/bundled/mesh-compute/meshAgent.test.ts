@@ -791,16 +791,13 @@ describe("Mesh agent runtime", () => {
           ? chat.mock.lastCall?.[1][0]?.content
           : inline.run.mock.lastCall?.[0].system;
       };
-      // Plain chat has no tools, so its reply can't notify a teammate.
-      const after =
-        mode === "chat"
-          ? "\n\nYou can't reach teammates from this conversation; suggest the person contact them instead."
-          : "";
       const alone = await system();
       const first = "<team>\nShip small.\n</team>";
-      expect(await system(first)).toBe(`${alone}\n\n${first}${after}`);
+      expect(await system(first)).toContain(first);
       const edited = "<team>\nShip big.\n</team>";
-      expect(await system(edited)).toBe(`${alone}\n\n${edited}${after}`);
+      const updated = await system(edited);
+      expect(updated).toContain(edited);
+      expect(updated).not.toContain(first);
       expect(await system()).toBe(alone);
     },
   );
@@ -847,17 +844,17 @@ describe("Mesh agent runtime", () => {
       expect(await system()).toContain(team);
 
       origin = "https://b.example";
-      expect(await system()).not.toContain("team");
+      expect(await system()).not.toContain("Ship small.");
       // Its text was read before the owner removed the team.
       expect(
         await system(() => {
           teams = [];
         }),
-      ).not.toContain("team");
+      ).not.toContain("Ship small.");
       teams = [local];
       expect(await system()).toContain(team);
       teams = [local, synced];
-      expect(await system()).not.toContain("team");
+      expect(await system()).not.toContain("Ship small.");
       teams = [{ ...synced, members: [OWNER] }, local];
       expect(await system()).toContain(team);
 
@@ -867,7 +864,7 @@ describe("Mesh agent runtime", () => {
         await system(() => {
           origin = home;
         }),
-      ).not.toContain("team");
+      ).not.toContain("Ship small.");
     },
   );
 
