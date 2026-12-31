@@ -27,6 +27,28 @@ export type SharedTeam = Readonly<{
   members: readonly SharedDefinition[];
 }>;
 
+/** A team someone shared, refused as a whole when any of it couldn't be
+ * reviewed. `readMember` reads one agent from its raw entry. */
+export function readTeam(
+  team: Record<string, unknown>,
+  members: unknown,
+  readMember: (member: Record<string, unknown>) => SharedDefinition,
+): SharedTeam {
+  const name = text(team.name);
+  if (!name) throw new Error("Team name is required");
+  const instructions =
+    typeof team.instructions === "string" ? team.instructions : "";
+  checkText(name, instructions, "Team");
+  if (!Array.isArray(members) || !members.length)
+    throw new Error("The team has no agents.");
+  if (members.length > MAX_AGENTS) throw new Error(TOO_MANY);
+  return {
+    name,
+    instructions,
+    members: members.map((member) => readMember(record(member))),
+  };
+}
+
 /** What sharing or exporting `team` hands over: `members` are those of its
  * agents known here. One that can't be shared stays out, and `left` says why. */
 export function shareableTeam(
@@ -93,18 +115,8 @@ export async function readTeamSnapshot(file: Blob): Promise<SharedTeam> {
   if (snapshot.format !== "buzz-team-snapshot")
     throw new Error("Unsupported snapshot format.");
   if (snapshot.version !== 1) throw new Error("Unsupported snapshot version.");
-  const team = record(snapshot.team);
-  const name = text(team.name);
-  if (!name) throw new Error("Team name is required");
-  const instructions =
-    typeof team.instructions === "string" ? team.instructions : "";
-  checkText(name, instructions, "Team");
-  if (!Array.isArray(snapshot.members) || !snapshot.members.length)
-    throw new Error("The team has no agents.");
-  if (snapshot.members.length > MAX_AGENTS) throw new Error(TOO_MANY);
-  const members = snapshot.members.map((member) => {
-    const { attention: _, ...definition } = readAgent(record(member));
+  return readTeam(record(snapshot.team), snapshot.members, (member) => {
+    const { attention: _, ...definition } = readAgent(member);
     return definition;
   });
-  return { name, instructions, members };
 }

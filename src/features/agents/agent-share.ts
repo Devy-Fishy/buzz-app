@@ -167,11 +167,11 @@ export function shareable(
 
 /** A kind 30175 body, in NIP-AP field order. Agents here run on stock
  * transport, which a shared head names. */
-export function catalogContent(definition: SharedDefinition): string {
+export function catalogBody(definition: SharedDefinition) {
   const { name, picture, instructions, runtime, provider } = definition;
   // A route goes in `model_route`, so an older reader runs its default.
   const { model, route } = sharedRoute(definition.model);
-  return JSON.stringify({
+  return {
     display_name: name,
     system_prompt: instructions,
     acp_command: "buzz-acp",
@@ -180,8 +180,10 @@ export function catalogContent(definition: SharedDefinition): string {
     ...(model && { model }),
     ...(route && { model_route: route }),
     ...(provider && { provider }),
-  });
+  };
 }
+export const catalogContent = (definition: SharedDefinition) =>
+  JSON.stringify(catalogBody(definition));
 
 /** The owner's newest catalog head for the agent, which is addressed by its
  * pubkey. The relay shows an author their own unshared heads. */
