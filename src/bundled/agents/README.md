@@ -32,5 +32,5 @@ Each team's card has a three dot menu (or right-click) with **Open settings**, *
 - Everyone gets their own copy. Later changes don't sync.
 - **Delete agent team** removes the team. Its agents stay.
 - A shared team can have at most 50 agents.
-- **Publish to Marketplace** in the share dialog lists the team for everyone in your community. Publishing shows every agent's instructions to the whole community. Choose **Done** to publish, **Update Marketplace** after you change the team, and turn the switch off then choose **Done** to remove it. Deleting the team also removes its listing. A team too big to list can still be sent or exported.
+- **Publish to Marketplace** in the share dialog lists the team for everyone in your community. Publishing shows the team's and every agent's instructions to the whole community. Choose **Done** to publish, **Update Marketplace** after you change the team, and turn the switch off then choose **Done** to remove it. Deleting the team also removes its listing, as does **Remove from Marketplace** on your own listing in the Marketplace. A team too big to list can still be sent or exported.
 - To add a published team, select it in **Agents** → **Marketplace** and choose **Add team**.
