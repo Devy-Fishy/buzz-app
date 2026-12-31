@@ -2,7 +2,7 @@
 // bundled goose-acp on the leased Mesh route (`meshGoose.ts`); Chat uses one
 // leased completion. No alternate inference provider. Final prose is posted
 // unless a Buzz tool already answered in the conversation.
-import type { Delivery } from "../../features/agents/service";
+import type { Agents, Delivery } from "../../features/agents/service";
 import { abortable } from "../../shared/abortable";
 import type { Context } from "../../buzz-mcp/client";
 import type {
@@ -101,6 +101,10 @@ export type MeshAgentDeps = Readonly<{
   ): Promise<string>;
   /** Resolve the delivering agent's bound community, never the foreground. */
   origin(agent: string): string | undefined;
+  /** The owner's teams, and which community each synced one belongs to. */
+  agents: Pick<Agents, "teamHere"> & {
+    snapshot(): Pick<ReturnType<Agents["snapshot"]>, "teams">;
+  };
   /** Whether the channel is a DM, so the whole DM is one conversation. */
   dm?(agent: string, channelId: string): boolean;
   /** Whether this mention continues the owner's Me chat (`meChat()`). */
@@ -254,8 +258,33 @@ export class MeshAgentRuntime {
 
   constructor(private readonly deps: MeshAgentDeps) {}
 
-  run(delivery: Delivery<MeshAgentConfig>): Promise<void> {
+  /** `delivery` without its team text when that may hold another community's
+   * team, whose instructions this community's model must not get. The text is
+   * one block, so a local team's part goes too. */
+  private withCommunityTeams(
+    delivery: Delivery<MeshAgentConfig>,
+  ): Delivery<MeshAgentConfig> {
+    const { team, ...rest } = delivery;
+    if (!team) return delivery;
+    const { agents } = this.deps;
+    const origin = this.deps.origin(delivery.agent.key);
+    const foreign =
+      !origin ||
+      agents
+        .snapshot()
+        .teams.some(
+          ({ id, members, revision }) =>
+            revision &&
+            members.includes(delivery.agent.pubkey) &&
+            !agents.teamHere({ id }, origin),
+        );
+    return foreign ? rest : delivery;
+  }
+
+  run(received: Delivery<MeshAgentConfig>): Promise<void> {
     if (this.disposed) return Promise.resolve();
+    // Checked before queueing, while the teams still match the text.
+    const delivery = this.withCommunityTeams(received);
     const { trigger, agent, channelId } = delivery;
     // Mesh accepts owner-authored events only, not timers, catch-up, source or plugin wakes.
     if ((trigger.type !== "mention" && trigger.type !== "watch") || !channelId)

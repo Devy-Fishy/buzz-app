@@ -11,6 +11,7 @@ import {
   type InlineTurn,
 } from "./meshAgent";
 
+type MeshTeams = ReturnType<MeshAgentDeps["agents"]["snapshot"]>["teams"];
 const OWNER = "a".repeat(64);
 const AGENT = "b".repeat(64);
 const EVENT = {
@@ -44,6 +45,7 @@ function setup(
     }),
     resolveDirectory: vi.fn(async () => "/home/u/.buzz"),
     origin: () => "https://community.example",
+    agents: { snapshot: () => ({ teams: [] }), teamHere: () => false },
     prepare: async () => ({
       baseUrl: "http://127.0.0.1:19337/v1",
       model: "mesh",
@@ -800,6 +802,72 @@ describe("Mesh agent runtime", () => {
       const edited = "<team>\nShip big.\n</team>";
       expect(await system(edited)).toBe(`${alone}\n\n${edited}${after}`);
       expect(await system()).toBe(alone);
+    },
+  );
+
+  it.each(["chat", "agent"])(
+    "keeps a synced team's section in its own community for %s turns",
+    async (mode) => {
+      const home = "https://a.example";
+      const synced = {
+        id: "synced",
+        name: "Night Shift",
+        instructions: "Ship small.",
+        members: [AGENT],
+        revision: "1",
+      };
+      const { revision: _, ...local } = { ...synced, id: "local" };
+      let teams: MeshTeams = [synced];
+      let origin: string | undefined = home;
+      const chat = vi.fn(
+        async (..._: Parameters<MeshAgentDeps["chat"]>) => "chat answer",
+      );
+      const { runtime, delivery, inline } = setup(
+        {
+          chat,
+          origin: () => origin,
+          agents: {
+            snapshot: () => ({ teams }),
+            teamHere: ({ id }, community) =>
+              id === "synced" && community === home,
+          },
+        },
+        OWNER,
+        { prompt: "be brief", mode },
+      );
+      const team = "<team>\nShip small.\n</team>";
+      const system = async (between?: () => void) => {
+        const done = runtime.run({ ...delivery(), team });
+        between?.();
+        await done;
+        return mode === "chat"
+          ? chat.mock.lastCall?.[1][0]?.content
+          : inline.run.mock.lastCall?.[0].system;
+      };
+      expect(await system()).toContain(team);
+
+      origin = "https://b.example";
+      expect(await system()).not.toContain("team");
+      // Its text was read before the owner removed the team.
+      expect(
+        await system(() => {
+          teams = [];
+        }),
+      ).not.toContain("team");
+      teams = [local];
+      expect(await system()).toContain(team);
+      teams = [local, synced];
+      expect(await system()).not.toContain("team");
+      teams = [{ ...synced, members: [OWNER] }, local];
+      expect(await system()).toContain(team);
+
+      // Its community becomes known only after the turn starts.
+      origin = undefined;
+      expect(
+        await system(() => {
+          origin = home;
+        }),
+      ).not.toContain("team");
     },
   );
 
