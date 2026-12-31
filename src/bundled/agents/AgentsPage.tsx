@@ -587,6 +587,12 @@ export function AgentsPage({
     });
     document.getElementById(`agents-${next}-tab`)?.focus();
   };
+  // Its tile goes with it too, so focus moves to the tab it was listed in.
+  const listingRemoved = (session: RelaySession) => {
+    flushSync(() => setSharedSelection(undefined));
+    document.getElementById("agents-marketplace-tab")?.focus();
+    void sharedCatalog(session).refresh(!!marketplaceQuery.trim());
+  };
   // A published agent's or team's toast opens it where everyone else finds it.
   const viewListing = (
     item:
@@ -1056,6 +1062,7 @@ export function AgentsPage({
                           agents={agents}
                           types={runnable}
                           onImported={() => leaveListing("teams")}
+                          onRemoved={() => listingRemoved(shared.session)}
                           openSettings={openSettings}
                         />
                       ) : (

@@ -1,7 +1,9 @@
 // A team listed in the Marketplace, opened beside it: who shared it, and all
 // its agents would follow, with one action to add it.
-import { useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
+import { unshare } from "../../features/agents/agent-share";
 import { agentAvatars } from "../../features/agents/avatar-packs";
+import { TEAM_CATALOG_KIND } from "../../features/agents/catalog-envelope";
 import type {
   Agents,
   RegisteredAgentType,
@@ -10,10 +12,12 @@ import type {
 import { ProfileBackdrop } from "../../features/profiles/ProfileBackdrop";
 import hero from "../../features/profiles/ProfileHero.module.css";
 import { useAvatarPreview } from "../../features/profiles/use-avatar-preview";
+import { AlertDialog } from "../../shared/design-system/ui/AlertDialog";
 import { Button } from "../../shared/design-system/ui/Button";
 import { InlineHeader } from "../../shared/design-system/ui/Header";
 import { PreferenceRow } from "../../shared/design-system/ui/PreferenceRow";
 import { SettingsGroup } from "../../shared/design-system/ui/SettingsGroup";
+import { useToastNotification } from "../../shared/design-system/ui/Toast";
 import {
   Sharer,
   SharedInstructions,
@@ -21,6 +25,7 @@ import {
 } from "./AgentBrowse";
 import { TeamCrew } from "./AgentCard";
 import pageStyles from "./AgentsPage.module.css";
+import { message } from "./ShareDialog";
 import { TeamImportDialog } from "./TeamImportDialog";
 
 export function SharedTeamPanel({
@@ -28,6 +33,7 @@ export function SharedTeamPanel({
   agents,
   types,
   onImported,
+  onRemoved,
   openSettings,
 }: {
   selection: SharedTeamSelection;
@@ -35,11 +41,15 @@ export function SharedTeamPanel({
   /** The types an import can be, which run on this computer. */
   types: readonly RegisteredAgentType[];
   onImported(team: Team): void;
+  /** Its owner took it out of the Marketplace. */
+  onRemoved(): void;
   openSettings?: ((section: string) => void) | undefined;
 }) {
   const { owner, team } = listing;
   const [adding, setAdding] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const [removing, setRemoving] = useState(false);
+  const remove = useRef<HTMLButtonElement>(null);
   const lead = team.members[0]?.picture;
   const pack = agentAvatars.find((item) => item.url === lead);
   const picture = useAvatarPreview(
@@ -71,6 +81,17 @@ export function SharedTeamPanel({
           >
             Add team
           </Button>
+          {session.viewer === owner && (
+            <Button
+              ref={remove}
+              variant={backdrop ? "glass" : "subtle"}
+              size="sm"
+              shape="control"
+              onClick={() => setRemoving(true)}
+            >
+              Remove from Marketplace
+            </Button>
+          )}
         </div>
       </section>
       <section>
@@ -106,6 +127,83 @@ export function SharedTeamPanel({
           finalFocus={trigger}
         />
       )}
+      {removing && (
+        <RemoveListing
+          selection={{ listing, session, community }}
+          onRemoved={onRemoved}
+          onClose={() => setRemoving(false)}
+          finalFocus={remove}
+        />
+      )}
     </div>
+  );
+}
+
+/** Asks before its owner takes a listing down. It needs only the listing, so it
+ * also works for a team that is no longer on this computer. */
+function RemoveListing({
+  selection: { listing, session },
+  onRemoved,
+  onClose,
+  finalFocus,
+}: {
+  selection: SharedTeamSelection;
+  onRemoved(): void;
+  onClose(): void;
+  finalFocus: RefObject<HTMLButtonElement | null>;
+}) {
+  const { id, owner, team } = listing;
+  const notify = useToastNotification();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const attempt = useRef<AbortController>(null);
+  useEffect(() => () => attempt.current?.abort(), []);
+  const run = async () => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    attempt.current = controller;
+    setPending(true);
+    setError("");
+    try {
+      const d = id.slice(owner.length + 1);
+      await unshare(session, { kind: TEAM_CATALOG_KIND, owner, d }, signal);
+    } catch (reason) {
+      if (signal.aborted) return;
+      setPending(false);
+      setError(`Couldn’t remove ${team.name}. ${message(reason)}`);
+      return;
+    }
+    if (signal.aborted) return;
+    notify(`Removed ${team.name} from the Marketplace.`, "success");
+    onRemoved();
+  };
+  return (
+    <AlertDialog
+      title={`Remove ${team.name} from the Marketplace?`}
+      description="People in this community can no longer find it or add a copy. Your team, and copies people already added, stay as they are."
+      pending={pending}
+      finalFocus={finalFocus}
+      onClose={onClose}
+      actions={
+        <>
+          <Button disabled={pending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            loading={pending}
+            onClick={() => void run()}
+          >
+            {error ? "Try again" : "Remove"}
+          </Button>
+        </>
+      }
+    >
+      {error && (
+        <p role="alert" className="m-0 text-body-sm text-danger">
+          {error}
+        </p>
+      )}
+    </AlertDialog>
   );
 }

@@ -59,6 +59,7 @@ import {
   setDefaultAgent,
 } from "../../features/solo/default-agent";
 import { readView, writeView } from "../../shared/view-state";
+import type { EventData } from "../../features/relay/events";
 import type { RelayData } from "../../features/relay/service";
 import { keypair, signed } from "../../features/relay/testing";
 import type { CommunityReader } from "../../features/communities/service";
@@ -6894,6 +6895,87 @@ it("shows what a Marketplace team would follow, and adds it to Your teams", asyn
   } finally {
     view.unmount();
     owner.dispose();
+  }
+});
+
+it("lets only its owner take a team out of the Marketplace, whether or not they still have it", async () => {
+  const user = userEvent.setup();
+  const view = setup([]);
+  const relaySession = createRelaySession(null);
+  const [mine, theirs] = ["cd".repeat(32), "ef".repeat(32)];
+  const listed = (pubkey: string, name: string) => ({
+    id: pubkey,
+    pubkey,
+    kind: 30178,
+    created_at: 1,
+    tags: [
+      ["d", "crew"],
+      ["shared", "true"],
+    ],
+    content: JSON.stringify({
+      v: 1,
+      name,
+      members: [{ display_name: "Ada" }],
+    }),
+  });
+  let events = [listed(mine, "My crew"), listed(theirs, "Their crew")];
+  let refuse = true;
+  let sent: { event: EventData; delivery: string }[] = [];
+  const session = {
+    ...relaySession.session,
+    viewer: mine,
+    read: async ([filter]: readonly { authors?: readonly string[] }[]) =>
+      events.filter(({ pubkey }) => filter?.authors?.includes(pubkey) ?? true),
+    outbox: {
+      supports: () => true,
+      ready: async () => {
+        if (refuse) throw new Error("The relay is busy.");
+      },
+      send: (event: Pick<EventData, "kind" | "content" | "tags">) => {
+        const head = { ...listed(mine, ""), ...event, created_at: 2 };
+        events = [head, ...events.filter(({ pubkey }) => pubkey !== mine)];
+        sent = [{ event: head as EventData, delivery: "accepted" }];
+        return head.id;
+      },
+      snapshot: () => sent,
+      subscribe: () => () => {},
+      dismiss: async () => {},
+      acknowledge: async () => {},
+    },
+  };
+  const snapshot = { status: "ready" as const, generation: 1, session };
+  const relay = {
+    ...view.relay,
+    snapshot: () => snapshot,
+  } as unknown as RelayData;
+  const remove = { name: "Remove from Marketplace" };
+  try {
+    view.rerender(<AgentsPage agents={view.agents} relay={relay} />);
+    await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+    await user.click(await screen.findByRole("button", { name: "Their crew" }));
+    expect(screen.getByRole("button", { name: "Add team" })).toBeVisible();
+    expect(screen.queryByRole("button", remove)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "My crew" }));
+    await user.click(screen.getByRole("button", remove));
+    const dialog = screen.getByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "The relay is busy.",
+    );
+    refuse = false;
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    await vi.waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "My crew" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("button", remove)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Their crew" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Marketplace" })).toHaveFocus();
+  } finally {
+    view.unmount();
+    relaySession.dispose();
   }
 });
 
