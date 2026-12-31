@@ -252,6 +252,33 @@ it("asks for a harness when the one an agent was shared from can’t follow its 
   );
 });
 
+it("counts the team's instructions, as edited, among those an agent's harness must follow", async () => {
+  const user = userEvent.setup();
+  const [ada, bo] = crew.members;
+  if (!ada || !bo) throw new Error("Missing members");
+  await show({
+    ...crew,
+    members: [ada, { ...bo, instructions: "", runtime: "mute" }],
+  });
+  const dialog = await review(user);
+  const add = within(dialog).getByRole("button", { name: "Import" });
+  const harness = () =>
+    part(dialog, "Bo").getByRole("combobox", { name: "Harness" });
+  const team = part(dialog, "Team").getByRole("textbox", {
+    name: "Instructions",
+  });
+  expect(harness()).toHaveTextContent("Choose");
+  expect(add).toBeDisabled();
+  // With nothing to follow at all, Mute can run Bo.
+  await user.clear(team);
+  await user.click(harness());
+  await user.click(await screen.findByRole("option", { name: "Mute" }));
+  expect(add).toBeEnabled();
+  await user.type(team, "Bo leads.");
+  expect(harness()).toHaveTextContent("Choose");
+  expect(add).toBeDisabled();
+});
+
 it("shows the picture when the file holds no team", async () => {
   await show(crew, new Blob(["not a card"], { type: "image/png" }));
   expect(await screen.findByRole("img", { name: "Crew" })).toHaveAttribute(

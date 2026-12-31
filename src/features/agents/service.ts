@@ -4957,16 +4957,19 @@ export class AgentsService extends Service implements Agents {
     return { agent: await this.addShared(input), notes: [] };
   }
 
-  /** Refuses a shared agent that would be made without its instructions, or
-   * whose name the native side refuses. */
-  private checkShared({ type, name, instructions }: SharedAgentInput) {
+  /** Refuses a shared agent that wouldn't follow its instructions or its
+   * team's, or whose name the native side refuses. */
+  private checkShared(
+    { type, name, instructions = "" }: SharedAgentInput,
+    teamInstructions = "",
+  ) {
     if (!name.trim()) throw new Error("Name the agent");
     if (bytes(name.trim()) > MAX_AGENT_NAME_BYTES)
       throw new Error(`The agent name “${name.trim()}” is too long.`);
     const kind = this.types().find((entry) => entry.key === type);
-    if (instructions?.trim() && kind && !kind.adopt)
+    if ((teamInstructions + instructions).trim() && kind && !kind.adopt)
       throw new Error(
-        `${kind.title} can’t take ${name.trim()}’s instructions. Choose another harness.`,
+        `${kind.title} can’t follow instructions. Choose another harness for ${name.trim()}.`,
       );
   }
 
@@ -5027,7 +5030,8 @@ export class AgentsService extends Service implements Agents {
         throw new Error("The team needs a name of 1–120 characters.");
     }
     for (const member of members)
-      if (typeof member !== "string") this.checkShared(member);
+      if (typeof member !== "string")
+        this.checkShared(member, team.instructions);
     const pubkeys: string[] = [];
     for (const [index, member] of members.entries()) {
       if (typeof member === "string") {

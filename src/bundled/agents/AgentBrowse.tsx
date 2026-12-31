@@ -731,7 +731,8 @@ export function HarnessChooser({
   onChange,
 }: {
   shared: SharedDefinition;
-  /** As edited; only types that would follow them are offered. */
+  /** All it would follow, its team's too, as edited; only types that can are
+   * offered. */
   instructions: string;
   types: readonly RegisteredAgentType[];
   value: SharedHarness;

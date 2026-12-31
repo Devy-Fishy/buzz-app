@@ -49,7 +49,10 @@ export function TeamImportDialog({
   const [instructions, setInstructions] = useState(shared.instructions);
   const [members, setMembers] = useState(() =>
     shared.members.map((member) => ({
-      harness: sharedHarness(member, types),
+      harness: sharedHarness(
+        member,
+        followingTypes(types, shared.instructions),
+      ),
       instructions: member.instructions,
     })),
   );
@@ -83,9 +86,10 @@ export function TeamImportDialog({
   const unchosen = shared.members.filter(
     (_, index) =>
       !made.has(index) &&
-      !followingTypes(types, members[index]?.instructions ?? "").some(
-        (type) => type.key === members[index]?.harness.type,
-      ),
+      !followingTypes(
+        types,
+        instructions + (members[index]?.instructions ?? ""),
+      ).some((type) => type.key === members[index]?.harness.type),
   );
   const run = async () => {
     if (pending || refused || unchosen.length) return;
@@ -211,7 +215,7 @@ export function TeamImportDialog({
                 {types.length > 0 && (
                   <HarnessChooser
                     shared={member}
-                    instructions={value.instructions}
+                    instructions={instructions + value.instructions}
                     types={types}
                     value={value.harness}
                     disabled={started}

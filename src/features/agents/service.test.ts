@@ -808,21 +808,24 @@ it("refuses a shared team before making any agent when one couldn't be made whol
     name: "Ada",
     instructions: "I am Ada.",
   };
-  for (const [bo, reason] of [
+  const plainBo = { ...ada, type: "example/plain", name: "Bo" };
+  for (const [bo, instructions, reason] of [
     // 86 characters, but 258 bytes.
-    [{ ...ada, name: "語".repeat(86) }, "too long"],
-    [{ ...ada, type: "example/plain", name: "Bo" }, "can’t take Bo’s"],
+    [{ ...ada, name: "語".repeat(86) }, "", "too long"],
+    [plainBo, "", "harness for Bo"],
+    // With none of its own, it still wouldn't follow the team's.
+    [{ ...plainBo, instructions: "" }, "Ada leads.", "harness for Bo"],
   ] as const)
     await expect(
       service.importTeam(
-        { draft: "crew", name: "Crew", instructions: "", members: [ada, bo] },
+        { draft: "crew", name: "Crew", instructions, members: [ada, bo] },
         () => {},
       ),
     ).rejects.toThrow(reason);
   // Alone, too: its instructions would be dropped without a word.
   await expect(
     service.port({ source: "shared", ...ada, type: "example/plain" }),
-  ).rejects.toThrow("can’t take Ada’s");
+  ).rejects.toThrow("harness for Ada");
   expect(native.create).not.toHaveBeenCalled();
 });
 
