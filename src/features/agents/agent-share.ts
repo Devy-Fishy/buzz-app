@@ -128,7 +128,7 @@ export function shareable(
   const shared = type?.exportShared?.(agent.config);
   if (!type || !shared)
     throw new Error(
-      `Agent '${agent.name}' uses a runtime that cannot be shared with the community catalog.`,
+      `Agent '${agent.name}' uses a runtime that cannot be shared.`,
     );
   const instructions = type.carry?.(agent.config).instructions ?? "";
   checkText(agent.name, instructions);

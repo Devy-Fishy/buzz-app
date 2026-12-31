@@ -83,9 +83,7 @@ it("refuses a type that cannot share and instructions that look like a credentia
       ...echo,
       exportShared: undefined,
     } as unknown as RegisteredAgentType),
-  ).toThrow(
-    "Agent 'Ada' uses a runtime that cannot be shared with the community catalog.",
-  );
+  ).toThrow("Agent 'Ada' uses a runtime that cannot be shared.");
   for (const instructions of [
     "Use api_key=abcdef0123456789.",
     '{"api_key": "abcdef0123456789"}',
