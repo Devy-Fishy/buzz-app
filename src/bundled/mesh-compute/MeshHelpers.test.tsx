@@ -66,12 +66,12 @@ it("offers tools and custom, disclosing each tool’s access before creation", (
   expect(screen.getByRole("region", { name: "Tools" })).toBeInTheDocument();
   expect(
     screen.getByText(
-      "Members serving a tool’s model can read its prompts, its teams’ instructions and members, and conversation history.",
+      "Members serving a tool’s model can read what’s sent to it: prompts, conversation history, and your teams’ instructions and member names.",
     ),
   ).toBeVisible();
   for (const button of screen.getAllByRole("button"))
     expect(button).toHaveAccessibleDescription(
-      "Members serving a tool’s model can read its prompts, its teams’ instructions and members, and conversation history.",
+      "Members serving a tool’s model can read what’s sent to it: prompts, conversation history, and your teams’ instructions and member names.",
     );
   expect(
     screen.queryByText(/Create a helper, then add it to a conversation/),

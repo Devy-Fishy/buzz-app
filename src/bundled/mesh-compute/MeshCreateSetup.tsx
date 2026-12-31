@@ -53,10 +53,10 @@ export function MeshCreateSetup({
   return (
     <section aria-label="Set up shared compute" className="grid gap-2">
       <p className="m-0 text-body-sm text-secondary">
-        Members serving your model can read the prompts, team instructions and
-        members, and conversation history sent to them. In Agent mode, this
-        includes tool output and core memory; their model directs tools on this
-        computer.
+        Members serving your model can read what’s sent to it: prompts,
+        conversation history, and your teams’ instructions and member names. In
+        Agent mode, this includes tool output and core memory; their model
+        directs tools on this computer.
       </p>
       {confirmed ? (
         <div className="grid gap-2">

@@ -789,11 +789,16 @@ describe("Mesh agent runtime", () => {
           ? chat.mock.lastCall?.[1][0]?.content
           : inline.run.mock.lastCall?.[0].system;
       };
+      // Plain chat has no tools, so its reply can't notify a teammate.
+      const after =
+        mode === "chat"
+          ? "\n\nYou can't reach teammates from this conversation; suggest the person contact them instead."
+          : "";
       const alone = await system();
       const first = "<team>\nShip small.\n</team>";
-      expect(await system(first)).toBe(`${alone}\n\n${first}`);
+      expect(await system(first)).toBe(`${alone}\n\n${first}${after}`);
       const edited = "<team>\nShip big.\n</team>";
-      expect(await system(edited)).toBe(`${alone}\n\n${edited}`);
+      expect(await system(edited)).toBe(`${alone}\n\n${edited}${after}`);
       expect(await system()).toBe(alone);
     },
   );
