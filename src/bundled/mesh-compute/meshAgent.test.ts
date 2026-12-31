@@ -773,6 +773,31 @@ describe("Mesh agent runtime", () => {
     expect(coreMemory).toHaveBeenCalledTimes(3);
   });
 
+  it.each(["chat", "agent"])(
+    "follows the agent's instructions with its teams as each %s turn has them",
+    async (mode) => {
+      const chat = vi.fn(
+        async (..._: Parameters<MeshAgentDeps["chat"]>) => "chat answer",
+      );
+      const { runtime, delivery, inline } = setup({ chat }, OWNER, {
+        prompt: "be brief",
+        mode,
+      });
+      const system = async (team?: string) => {
+        await runtime.run({ ...delivery(), ...(team && { team }) });
+        return mode === "chat"
+          ? chat.mock.lastCall?.[1][0]?.content
+          : inline.run.mock.lastCall?.[0].system;
+      };
+      const alone = await system();
+      const first = "<team>\nShip small.\n</team>";
+      expect(await system(first)).toBe(`${alone}\n\n${first}`);
+      const edited = "<team>\nShip big.\n</team>";
+      expect(await system(edited)).toBe(`${alone}\n\n${edited}`);
+      expect(await system()).toBe(alone);
+    },
+  );
+
   it("queues follow-ups while other conversations proceed independently", async () => {
     const { runtime, delivery, inline, publish } = setup();
     const gate = deferred<{ text: string }>();
