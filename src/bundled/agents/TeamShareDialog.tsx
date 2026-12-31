@@ -102,8 +102,8 @@ export function TeamShareDialog({
   const included = shared?.agents ?? [];
   const left = [...(shared?.left ?? []), ...unready];
   const [address, setAddress] = useState<ListingAddress>();
+  const { viewer, communityOrigin } = splitPartition(session.scope) ?? {};
   useEffect(() => {
-    const { viewer, communityOrigin } = splitPartition(session.scope) ?? {};
     if (!viewer || !communityOrigin) return;
     let live = true;
     void teamListingAddress(team, viewer, communityOrigin).then(
@@ -112,7 +112,7 @@ export function TeamShareDialog({
     return () => {
       live = false;
     };
-  }, [team, session]);
+  }, [team, viewer, communityOrigin]);
   // A listing holds less than a file, so a team can be too big for one alone.
   let content: string | undefined;
   let unlistable = "";
@@ -127,7 +127,15 @@ export function TeamShareDialog({
     address,
     content,
     refused: unlistable,
-    note: "Anyone in this community can read every agent’s instructions and add a copy. Memories and chats stay with you.",
+    note: "Anyone in this community can read the team’s and every agent’s instructions and add a copy. Memories and chats stay with you.",
+    onRecord: async (listed) => {
+      if (!address || !communityOrigin) return;
+      const { owner, d } = address;
+      await agents.recordTeamListing(
+        { community: communityOrigin, owner, d },
+        listed,
+      );
+    },
     onView:
       onViewListing &&
       ((head) => {

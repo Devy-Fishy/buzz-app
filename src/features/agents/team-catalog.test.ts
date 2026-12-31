@@ -81,6 +81,10 @@ it("refuses a team a listing can't hold, saying what is too long", () => {
   expect(content({ members: [{ ...ada, instructions: long }] })).toThrow(
     "Ada’s instructions are",
   );
+  // 86 characters, within an agent's name limit, but 258 bytes.
+  expect(content({ members: [{ ...ada, name: "語".repeat(86) }] })).toThrow(
+    "name is",
+  );
   expect(
     content({
       members: Array(4).fill({ ...ada, instructions: long.slice(1) }),

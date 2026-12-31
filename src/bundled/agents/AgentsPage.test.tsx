@@ -478,6 +478,7 @@ function setup(
       return () => held.delete(id);
     }),
     core: vi.fn(async () => undefined),
+    recordTeamListing: async () => {},
     removeTeam: vi.fn(async (id: string) => {
       snapshot = {
         ...snapshot,

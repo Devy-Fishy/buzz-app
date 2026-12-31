@@ -58,7 +58,13 @@ function share(saved: Agent[], change: Partial<Team> = {}) {
   let head: EventData | undefined;
   const snapshot = { agents: saved };
   const types = [echo];
+  const recorded: unknown[] = [];
   const agents = {
+    recordTeamListing: async (listing: unknown, listed: boolean) => {
+      // Before it is sent: a publish can land without an answer.
+      if (listed) expect(head?.content ?? "").not.toContain("still leads");
+      recorded.splice(0, 1, ...(listed ? [listing] : []));
+    },
     subscribe: () => () => {},
     snapshot: () => snapshot,
     types: () => types,
@@ -134,6 +140,7 @@ function share(saved: Agent[], change: Partial<Team> = {}) {
     onClose,
     onViewListing,
     head: () => head,
+    recorded,
     edit: (next: Partial<Team>) => view.rerender(dialog({ ...team, ...next })),
   };
 }
@@ -237,10 +244,12 @@ const toggle = async (name: string) => {
 
 it("publishes the team on Done, updates it once edited, and removes it", async () => {
   const user = userEvent.setup();
-  const { team, head, edit, onClose, onViewListing } = share([agent("Ada", 1)]);
+  const { team, head, recorded, edit, onClose, onViewListing } = share([
+    agent("Ada", 1),
+  ]);
   // Publishing shows what only the owner could read before.
   expect(
-    await screen.findByText(/can read every agent’s instructions/),
+    await screen.findByText(/the team’s and every agent’s instructions/),
   ).toBeInTheDocument();
   await user.click(await toggle("Publish to Marketplace"));
   expect(head()).toBeUndefined();
@@ -249,6 +258,7 @@ it("publishes the team on Done, updates it once edited, and removes it", async (
   fireEvent.click(await screen.findByRole("button", { name: "View" }));
   expect(onClose).toHaveBeenCalledOnce();
   const { d } = await teamListingAddress(team, viewer, community);
+  expect(recorded).toEqual([{ community, owner: viewer, d }]);
   expect(onViewListing).toHaveBeenCalledWith({
     id: `${viewer}:${d}`,
     owner: viewer,
@@ -272,6 +282,7 @@ it("publishes the team on Done, updates it once edited, and removes it", async (
   await user.click(await toggle("Published to Marketplace"));
   await user.click(screen.getByRole("button", { name: "Done" }));
   await vi.waitFor(() => expect(head()?.tags).toEqual([["d", d]]));
+  await vi.waitFor(() => expect(recorded).toEqual([]));
 });
 
 it("can't list a team too big for a listing, and still sends and exports it", async () => {

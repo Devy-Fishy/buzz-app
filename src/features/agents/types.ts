@@ -65,6 +65,7 @@ import type { SectionChoices } from "../agent-harness/sections/choices";
 import type { ComponentType, ReactNode } from "react";
 import type { DefinedIcon } from "../../shared/design-system/icons";
 import type { Contribution } from "../../plugins/contributions";
+import type { TeamListing } from "./team-listings";
 import type { SyncState } from "./team-migration";
 import type { Communities } from "../communities/service";
 import type { ChannelSummary } from "../relay/contracts";
@@ -2503,8 +2504,12 @@ export type Agents = {
    * new team where it syncs. Only such a team can have that community's
    * hosted agents. */
   teamHere(team: Pick<TeamChange, "id" | "draft">, community?: string): boolean;
-  /** Deletes the team; its agents are untouched. */
+  /** Deletes the team, once every Marketplace listing of it recorded here is
+   * down; its agents are untouched. */
   removeTeam(id: string): Promise<void>;
+  /** Saves on this device that a team may be listed there, before it is
+   * published, or that it no longer is. */
+  recordTeamListing(listing: TeamListing, listed: boolean): Promise<void>;
   /** Keeps the local team with `id` from moving to its community, as while
    * its editor has unsaved changes, until the returned release. */
   holdTeam(id: string): () => void;

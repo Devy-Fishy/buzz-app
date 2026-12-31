@@ -48,7 +48,8 @@ export const teamListingAddress = async (
       }),
 });
 
-/** Tells a listing's agents apart without disclosing which agent each is. */
+/** Tells a listing's agents apart. It isn't secret which agent each is: anyone
+ * who knows an agent's pubkey can compute its key. */
 const memberKey = (pubkey: string) =>
   bytesToHex(sha256(utf8ToBytes(`buzz:team-catalog:member-key:v1\0${pubkey}`)));
 
@@ -70,6 +71,7 @@ export function teamListingContent(
     ...(team.instructions.trim() && { instructions: team.instructions }),
     members: team.members.map((member, index) => {
       const { name, instructions, runtime = "", model, provider = "" } = member;
+      limit(name, MAX_NAME_BYTES, `${name}’s name is`);
       limit(instructions, MAX_INSTRUCTIONS_BYTES, `${name}’s instructions are`);
       for (const setting of [runtime, model, provider])
         limit(setting, MAX_IDENTIFIER_BYTES, `${name}’s model settings are`);

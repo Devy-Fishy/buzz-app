@@ -22,6 +22,7 @@ export function useMarketplaceListing({
   content,
   refused = "",
   note,
+  onRecord,
   onView,
   onClose,
 }: {
@@ -35,6 +36,8 @@ export function useMarketplaceListing({
   refused?: string | undefined;
   /** What publishing shows to whom. */
   note: string;
+  /** Saves that it may be listed, before it is sent, or no longer is. */
+  onRecord?: ((listed: boolean) => Promise<void>) | undefined;
   /** Opens the listing `head` as the Marketplace shows it. */
   onView?: ((head: EventData) => void) | undefined;
   onClose(): void;
@@ -78,6 +81,7 @@ export function useMarketplaceListing({
       // shareable.
       sent = !shared && head ? head.content : content;
       if (sent === undefined) throw new Error(refused || reason);
+      if (shared) await onRecord?.(true);
       await publishShare(session, address, sent, shared, head, signal);
     } catch (error) {
       reason = message(error);
@@ -93,6 +97,8 @@ export function useMarketplaceListing({
     // An update to a listing leaves it listed whatever happened, so a
     // publish has landed only when the winning head is what it sent.
     if (shared ? isShared(next) && next?.content === sent : !isShared(next)) {
+      // Left on record, it is only checked once more when the team goes.
+      if (!shared) void onRecord?.(false).catch(() => {});
       notify(
         shared
           ? `Published ${name} to the Marketplace.`
@@ -136,7 +142,7 @@ export function useMarketplaceListing({
                       : "Removing…"
                     : refused ||
                       (stale
-                        ? "Your latest changes aren’t in the Marketplace yet."
+                        ? `Your latest changes aren’t in the Marketplace yet. ${note}`
                         : note)
             }
             checked={listing ?? wanted ?? listed}

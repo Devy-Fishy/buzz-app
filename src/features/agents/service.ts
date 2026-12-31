@@ -225,6 +225,11 @@ import type { LocalAgentsSnapshot } from "./local";
 import { agentListing, unshare } from "./agent-share";
 import { teamListingAddress } from "./team-catalog";
 import {
+  recordTeamListing,
+  teamListings,
+  type TeamListing,
+} from "./team-listings";
+import {
   deleteAgentRecord,
   publishAgentRecord,
   type AgentRecordBody,
@@ -8070,35 +8075,69 @@ export class AgentsService extends Service implements Agents {
     }
   }
 
+  recordTeamListing = (listing: TeamListing, listed: boolean) =>
+    recordTeamListing(this.storage, listing, listed);
+
   /** Takes a team's Marketplace listings down before it goes, as nothing
-   * lists it to unpublish from after. It may be listed in any community it
-   * was shown in, so one its members are in must be connected, except while
-   * it is `movingTo` the one that has them all, where its listing stays. */
+   * lists it to unpublish from after. Each one on record must come down, but
+   * for one in the community the team is `movingTo`, where its listing stays,
+   * and one in a community the owner left, which can't be asked. */
   private async unlistTeam(team: Team, movingTo?: string) {
-    const homes = new Set(team.members.flatMap((p) => this.homesOf(p)));
+    const { viewer } = this.communities.snapshot();
+    const takeDown = async (origin: string, binding: Binding) => {
+      const address = await teamListingAddress(team, binding.viewer, origin);
+      await unshare(
+        binding.session,
+        address,
+        AbortSignal.any([
+          binding.controller.signal,
+          AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
+        ]),
+      );
+    };
+    const recorded = new Set<string>();
     await Promise.all(
-      [...this.bound].map(async ([origin, { binding }]) => {
-        if (origin === movingTo) return;
-        if (!binding) {
-          if (!homes.has(origin)) return;
+      teamListings(this.storage).map(async (listing) => {
+        const { community, owner, d } = listing;
+        if (owner !== viewer || community === movingTo) return;
+        const address = await teamListingAddress(team, owner, community);
+        const entry = this.bound.get(community);
+        if (address.d !== d || !entry) return;
+        recorded.add(community);
+        const host = hostOf({ relay: community });
+        if (!entry.binding)
           throw new Error(
-            `Connect to ${hostOf({ relay: origin })} to delete this team`,
+            `Connect to ${host} to remove this team from its Marketplace first`,
+          );
+        try {
+          await takeDown(community, entry.binding);
+        } catch (error) {
+          throw new Error(
+            `Couldn't remove its Marketplace listing in ${host}: ${message(error).replace(/\.$/, "")}. Try again.`,
           );
         }
-        await unshare(
-          binding.session,
-          await teamListingAddress(team, binding.viewer, origin),
-          AbortSignal.any([
-            binding.controller.signal,
-            AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
-          ]),
-        ).catch((error: unknown) => {
-          throw new Error(
-            `Couldn't check its Marketplace listing in ${hostOf({ relay: origin })}: ${message(error).replace(/\.$/, "")}. Try again.`,
-          );
-        });
+        await this.recordTeamListing(listing, false);
       }),
     );
+    // Another device may have published it where its agents are. That isn't
+    // known here, so nothing waits for it.
+    for (const origin of new Set(
+      team.members.flatMap((p) => this.homesOf(p)),
+    )) {
+      const binding = this.bound.get(origin)?.binding;
+      if (!binding || origin === movingTo || recorded.has(origin)) continue;
+      void takeDown(origin, binding).catch((error: unknown) =>
+        console.warn("A team's Marketplace listing wasn't checked", error),
+      );
+    }
+  }
+
+  /** Tries again the moves that wait for a listing in `origin` to come down,
+   * now that it can be asked. */
+  private moveListedTeams(origin: string) {
+    if (!teamListings(this.storage).some((l) => l.community === origin)) return;
+    for (const home of this.communityConfigs.keys())
+      if (home !== origin) void this.moveTeams(home, true);
   }
 
   /** The communities where `pubkey` is one of the owner's agents a team
@@ -10317,6 +10356,9 @@ export class AgentsService extends Service implements Agents {
       const home = originOf(homeOf(identity));
       if (home) origins.add(home);
     }
+    // One a team is listed in stays reachable to take the listing down.
+    for (const { community, owner } of teamListings(this.storage))
+      if (owner === viewer) origins.add(community);
     // Left, or left and joined again with a new session.
     for (const [origin, entry] of this.bound)
       if (!origins.has(origin) || this.communities.open(origin) !== entry.relay)
@@ -10469,6 +10511,7 @@ export class AgentsService extends Service implements Agents {
           originOf(agent.relay) === origin && !this.own?.has(agent.key),
       );
       void this.startConfig(origin, entry.binding);
+      this.moveListedTeams(origin);
     }
   }
 
@@ -10640,6 +10683,7 @@ export class AgentsService extends Service implements Agents {
         this.sync();
         this.refreshCore(heard);
         void this.moveTeams(origin, true);
+        this.moveListedTeams(origin);
       }
       connected = now;
       // Timers held while the socket was unproven start now, not next tick.
