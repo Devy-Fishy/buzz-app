@@ -702,12 +702,19 @@ export function NoImportTypes({
  * chosen, and that type's config. */
 export type SharedHarness = Readonly<{ type: string; config?: unknown }>;
 
+/** Those of `types` that would follow `instructions`: one that can't take any
+ * would drop them. */
+export const followingTypes = (
+  types: readonly RegisteredAgentType[],
+  instructions: string,
+) => (instructions.trim() ? types.filter((type) => type.adopt) : types);
+
 /** The first of `types` that can run `shared` as it was shared. */
 export function sharedHarness(
   shared: SharedDefinition,
   types: readonly RegisteredAgentType[],
 ): SharedHarness {
-  for (const type of types) {
+  for (const type of followingTypes(types, shared.instructions)) {
     const config = type.importShared?.(shared);
     if (config !== undefined) return { type: type.key, config };
   }
@@ -717,19 +724,25 @@ export function sharedHarness(
 /** Chooses the harness and model a shared agent is imported with. */
 export function HarnessChooser({
   shared,
+  instructions,
   types,
   value,
   disabled,
   onChange,
 }: {
   shared: SharedDefinition;
+  /** As edited; only types that would follow them are offered. */
+  instructions: string;
   types: readonly RegisteredAgentType[];
   value: SharedHarness;
   disabled: boolean;
   onChange(value: SharedHarness): void;
 }) {
   const { type, config } = value;
-  const Model = types.find((item) => item.key === type)?.CreateModel;
+  const offered = followingTypes(types, instructions);
+  const chosen = offered.find((item) => item.key === type);
+  const unable = types.filter((item) => !offered.includes(item));
+  const Model = chosen?.CreateModel;
   const choose = (key: string) => {
     const next = types.find((item) => item.key === key);
     onChange({
@@ -741,18 +754,26 @@ export function HarnessChooser({
     <SettingsGroup>
       <PreferenceRow
         title="Harness"
+        subtitle={
+          !chosen && unable.length > 0
+            ? `${new Intl.ListFormat().format(unable.map((item) => item.title))} can’t follow instructions.`
+            : undefined
+        }
         trailing={
           <Select
+            // One that loses its chosen option picks its first value instead,
+            // which would swap the harness unasked.
+            key={offered.length}
             label="Harness"
             variant="compact"
             align="end"
             placeholder="Choose"
-            value={type}
+            value={chosen ? type : ""}
             disabled={disabled}
             groups={[
               {
                 label: "",
-                options: types.map((item) => ({
+                options: offered.map((item) => ({
                   value: item.key,
                   label: item.title,
                 })),
@@ -831,7 +852,9 @@ export function SharedImportDialog({
   } catch (reason) {
     refused = reason instanceof Error ? reason.message : String(reason);
   }
-  const chosen = types.find((item) => item.key === type);
+  const chosen = followingTypes(types, instructions).find(
+    (item) => item.key === type,
+  );
   const run = async () => {
     if (!chosen || pending || refused) return;
     setPending(true);
@@ -922,6 +945,7 @@ export function SharedImportDialog({
         ) : (
           <HarnessChooser
             shared={shared}
+            instructions={instructions}
             types={types}
             value={{ type, config }}
             disabled={pending}

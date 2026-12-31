@@ -31,8 +31,11 @@ const runs = (id: string, title: string) =>
     defaults: () => ({ config: { model: "default" } }),
     importShared: (source: { runtime?: string; model: string }) =>
       source.runtime === id ? { model: source.model } : undefined,
+    adopt: (_: unknown, config: unknown) => config,
   }) as unknown as RegisteredAgentType;
-const types = [runs("echo", "Echo"), runs("notes", "Notes")];
+const { adopt: _, ...mute } = runs("mute", "Mute");
+// Mute takes no instructions, as Shared Compute doesn't.
+const types = [mute, runs("echo", "Echo"), runs("notes", "Notes")];
 const snapshot = { agents: [] };
 const importTeam = vi.fn<Agents["importTeam"]>();
 const agents = {
@@ -205,6 +208,10 @@ it("says which agents were added when an import stops, and finishes the same tea
   expect(alert).toHaveTextContent("Added to your agents so far: Ada.");
   expect(part(dialog, "Ada").getByText("Added")).toBeVisible();
   expect(part(dialog, "Bo").queryByText("Added")).not.toBeInTheDocument();
+  // The team may be saved as it was sent, so another try sends the same text.
+  expect(
+    part(dialog, "Team").getByRole("textbox", { name: "Instructions" }),
+  ).toBeDisabled();
   // Bo may exist too, and an agent can't change harness.
   for (const name of ["Ada", "Bo"])
     expect(
@@ -221,11 +228,11 @@ it("says which agents were added when an import stops, and finishes the same tea
   expect(second?.members).toEqual(["a".repeat(64), first?.members[1]]);
 });
 
-it("asks for a harness when none here runs an agent as it was shared", async () => {
+it("asks for a harness when the one an agent was shared from can’t follow its instructions", async () => {
   const user = userEvent.setup();
   const [ada, bo] = crew.members;
   if (!ada || !bo) throw new Error("Missing members");
-  await show({ ...crew, members: [ada, { ...bo, runtime: "elsewhere" }] });
+  await show({ ...crew, members: [ada, { ...bo, runtime: "mute" }] });
   const dialog = await review(user);
   const add = within(dialog).getByRole("button", { name: "Import" });
   expect(add).toBeDisabled();
@@ -233,7 +240,9 @@ it("asks for a harness when none here runs an agent as it was shared", async () 
   await user.click(
     part(dialog, "Bo").getByRole("combobox", { name: "Harness" }),
   );
-  await user.click(await screen.findByRole("option", { name: "Echo" }));
+  expect(await screen.findByRole("option", { name: "Notes" })).toBeVisible();
+  expect(screen.queryByRole("option", { name: "Mute" })).toBeNull();
+  await user.click(screen.getByRole("option", { name: "Echo" }));
   await user.click(add);
   await vi.waitFor(() =>
     expect(importTeam.mock.calls[0]?.[0].members[1]).toMatchObject({

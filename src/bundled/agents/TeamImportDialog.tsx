@@ -14,12 +14,16 @@ import { Badge } from "../../shared/design-system/ui/Badge";
 import { Button } from "../../shared/design-system/ui/Button";
 import { Dialog } from "../../shared/design-system/ui/Dialog";
 import { InlineHeader } from "../../shared/design-system/ui/Header";
-import { HarnessChooser, NoImportTypes, sharedHarness } from "./AgentBrowse";
+import {
+  followingTypes,
+  HarnessChooser,
+  NoImportTypes,
+  sharedHarness,
+} from "./AgentBrowse";
+import { message } from "./ShareDialog";
 
 const list = (names: readonly string[]) =>
   new Intl.ListFormat(undefined, { type: "conjunction" }).format(names);
-const message = (reason: unknown) =>
-  reason instanceof Error ? reason.message : String(reason);
 
 export function TeamImportDialog({
   shared,
@@ -56,7 +60,8 @@ export function TeamImportDialog({
       ),
     );
   const [made, setMade] = useState<ReadonlyMap<number, Agent>>(new Map());
-  // An agent may exist from the first try on, and it can't change harness.
+  // From the first try on, the team and any of its agents may exist, as they
+  // were sent.
   const [started, setStarted] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -78,7 +83,9 @@ export function TeamImportDialog({
   const unchosen = shared.members.filter(
     (_, index) =>
       !made.has(index) &&
-      !types.some((type) => type.key === members[index]?.harness.type),
+      !followingTypes(types, members[index]?.instructions ?? "").some(
+        (type) => type.key === members[index]?.harness.type,
+      ),
   );
   const run = async () => {
     if (pending || refused || unchosen.length) return;
@@ -180,7 +187,7 @@ export function TeamImportDialog({
           <InlineHeader title="Team" />
           <AgentInstructions
             value={instructions}
-            disabled={pending}
+            disabled={started}
             onChange={setInstructions}
             description="Every agent on the team follows these."
           />
@@ -204,6 +211,7 @@ export function TeamImportDialog({
                 {types.length > 0 && (
                   <HarnessChooser
                     shared={member}
+                    instructions={value.instructions}
                     types={types}
                     value={value.harness}
                     disabled={started}

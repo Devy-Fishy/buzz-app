@@ -1,5 +1,6 @@
 import { avatarSource } from "../../shared/avatar-source";
 import type { EventData } from "../relay/events";
+import { text } from "./agent-share";
 import {
   AGENT_CATALOG_KIND,
   type Body,
@@ -20,9 +21,6 @@ export type SharedAgent = {
   provider?: string;
   instructions: string;
 };
-
-const text = (value: unknown) =>
-  typeof value === "string" ? value.trim() : "";
 
 /** The agent a catalog body describes, a team's member or one on its own. */
 export function catalogAgent(body: Body): Omit<SharedAgent, "id" | "owner"> {

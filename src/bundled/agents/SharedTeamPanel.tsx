@@ -2,7 +2,6 @@
 // its agents would follow, with one action to add it.
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { unshare } from "../../features/agents/agent-share";
-import { agentAvatars } from "../../features/agents/avatar-packs";
 import { TEAM_CATALOG_KIND } from "../../features/agents/catalog-envelope";
 import type {
   Agents,
@@ -11,7 +10,7 @@ import type {
 } from "../../features/agents/service";
 import { ProfileBackdrop } from "../../features/profiles/ProfileBackdrop";
 import hero from "../../features/profiles/ProfileHero.module.css";
-import { useAvatarPreview } from "../../features/profiles/use-avatar-preview";
+import { splitPartition } from "../../features/relay/partition";
 import { AlertDialog } from "../../shared/design-system/ui/AlertDialog";
 import { Button } from "../../shared/design-system/ui/Button";
 import { InlineHeader } from "../../shared/design-system/ui/Header";
@@ -23,7 +22,7 @@ import {
   SharedInstructions,
   type SharedTeamSelection,
 } from "./AgentBrowse";
-import { TeamCrew } from "./AgentCard";
+import { TeamCrew, useAgentPortraitSource } from "./AgentCard";
 import pageStyles from "./AgentsPage.module.css";
 import { message } from "./ShareDialog";
 import { TeamImportDialog } from "./TeamImportDialog";
@@ -50,14 +49,10 @@ export function SharedTeamPanel({
   const trigger = useRef<HTMLButtonElement>(null);
   const [removing, setRemoving] = useState(false);
   const remove = useRef<HTMLButtonElement>(null);
-  const lead = team.members[0]?.picture;
-  const pack = agentAvatars.find((item) => item.url === lead);
-  const picture = useAvatarPreview(
-    pack ? "" : (lead ?? ""),
+  const { src: backdrop } = useAgentPortraitSource(
+    team.members[0] ?? team,
     community,
-    "small",
   );
-  const backdrop = pack?.preview ?? picture;
   return (
     <div className={pageStyles.detailsScroll}>
       <section
@@ -130,6 +125,7 @@ export function SharedTeamPanel({
       {removing && (
         <RemoveListing
           selection={{ listing, session, community }}
+          agents={agents}
           onRemoved={onRemoved}
           onClose={() => setRemoving(false)}
           finalFocus={remove}
@@ -143,11 +139,13 @@ export function SharedTeamPanel({
  * also works for a team that is no longer on this computer. */
 function RemoveListing({
   selection: { listing, session },
+  agents,
   onRemoved,
   onClose,
   finalFocus,
 }: {
   selection: SharedTeamSelection;
+  agents: Agents;
   onRemoved(): void;
   onClose(): void;
   finalFocus: RefObject<HTMLButtonElement | null>;
@@ -164,8 +162,8 @@ function RemoveListing({
     attempt.current = controller;
     setPending(true);
     setError("");
+    const d = id.slice(owner.length + 1);
     try {
-      const d = id.slice(owner.length + 1);
       await unshare(session, { kind: TEAM_CATALOG_KIND, owner, d }, signal);
     } catch (reason) {
       if (signal.aborted) return;
@@ -173,6 +171,16 @@ function RemoveListing({
       setError(`Couldn’t remove ${team.name}. ${message(reason)}`);
       return;
     }
+    const place = splitPartition(session.scope);
+    // Left on record, it would keep the team from being deleted while this
+    // community is offline.
+    if (place)
+      await agents
+        .recordTeamListing(
+          { community: place.communityOrigin, owner, d },
+          false,
+        )
+        .catch(() => {});
     if (signal.aborted) return;
     notify(`Removed ${team.name} from the Marketplace.`, "success");
     onRemoved();

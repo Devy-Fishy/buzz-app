@@ -10,6 +10,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import type { EventData, RelayEvent } from "../../features/relay/events";
 import { createRelayReader } from "../../features/relay/reader";
@@ -74,6 +75,7 @@ const echo = {
   title: "Echo",
   defaults: () => ({ config: { model: "default" } }),
   importShared: (source: { model: string }) => ({ model: source.model }),
+  adopt: (_, config) => config,
 } as RegisteredAgentType;
 const notes = { key: "test/notes", title: "Notes" } as RegisteredAgentType;
 const imported = { pubkey: "e".repeat(64), name: "Shared helper" } as Agent;
@@ -574,6 +576,45 @@ it("imports as the chosen type, and keeps the panel open with the error when it 
   expect(props.agents.port).toHaveBeenCalledWith(
     expect.objectContaining({ source: "shared", type: "test/echo" }),
   );
+});
+
+it("offers only harnesses that would follow the instructions as they are now", async () => {
+  // As Shared Compute: it runs agents, but takes no instructions.
+  const { adopt: _, ...mute } = {
+    ...echo,
+    key: "test/mute",
+    title: "Mute",
+  };
+  const props = importing([mute, echo]);
+  render(
+    <AgentBrowse
+      relay={community(vi.fn().mockResolvedValue([shared]))}
+      {...props}
+    />,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Shared helper" }));
+  fireEvent.click(screen.getByRole("button", { name: "Import" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Shared helper" }));
+  const harness = () => dialog.getByRole("combobox", { name: "Harness" });
+  const instructions = dialog.getByRole("textbox", { name: "Instructions" });
+  expect(harness()).toHaveTextContent("Echo");
+  const user = userEvent.setup();
+  await user.click(harness());
+  expect(
+    (await screen.findAllByRole("option")).map((option) => option.textContent),
+  ).toEqual(["Echo"]);
+  await user.keyboard("{Escape}");
+
+  // With nothing to follow it can run the agent, until there is again.
+  await user.clear(instructions);
+  await user.click(harness());
+  await user.click(await screen.findByRole("option", { name: "Mute" }));
+  expect(dialog.getByRole("button", { name: "Import" })).toBeEnabled();
+  await user.type(instructions, "Help.");
+  // Nothing else is chosen in its place.
+  expect(harness()).toHaveTextContent("Choose");
+  expect(dialog.getByRole("button", { name: "Import" })).toBeDisabled();
+  expect(dialog.getByText("Mute can’t follow instructions.")).toBeVisible();
 });
 
 it("does not silently replace an unavailable shared runtime", async () => {

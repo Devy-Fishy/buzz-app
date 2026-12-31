@@ -60,6 +60,7 @@ import {
 } from "../../features/solo/default-agent";
 import { readView, writeView } from "../../shared/view-state";
 import type { EventData } from "../../features/relay/events";
+import { relayPartition } from "../../features/relay/partition";
 import type { RelayData } from "../../features/relay/service";
 import { keypair, signed } from "../../features/relay/testing";
 import type { CommunityReader } from "../../features/communities/service";
@@ -1893,6 +1894,7 @@ it("imports an exported agent file as a new agent of the type that runs it", asy
     key: "test/scout",
     title: "Scout",
     defaults: () => ({ config: { model: "" } }),
+    adopt: (_: unknown, config: unknown) => config,
     importShared: (source: { runtime?: string; model: string }) =>
       source.runtime === "scout" ? { model: source.model } : undefined,
   } as unknown as RegisteredAgentType;
@@ -2433,6 +2435,7 @@ it("imports a team from a file when there is nothing else to import", async () =
         title: "Scout",
         defaults: () => ({ config: {} }),
         importShared: () => ({}),
+        adopt: (_: unknown, config: unknown) => config,
       } as unknown as RegisteredAgentType,
     ],
   });
@@ -5483,6 +5486,7 @@ it("asks before a marketplace listing opens one of your agents over a draft", as
         title: "Shared",
         defaults: () => ({ config: {} }),
         importShared: () => ({}),
+        adopt: (_: unknown, config: unknown) => config,
         exportShared: () => ({
           model: "example-model",
           runtime: "test/shared",
@@ -6755,6 +6759,7 @@ it("opens a Marketplace tile in the profile pane and returns focus on close and 
         title: "Shared",
         defaults: () => ({ config: {} }),
         importShared: () => ({}),
+        adopt: (_: unknown, config: unknown) => config,
       } as unknown as RegisteredAgentType,
     ],
   });
@@ -6830,6 +6835,7 @@ it("shows what a Marketplace team would follow, and adds it to Your teams", asyn
         title: "Shared",
         defaults: () => ({ config: {} }),
         importShared: () => ({}),
+        adopt: (_: unknown, config: unknown) => config,
       } as unknown as RegisteredAgentType,
     ],
   });
@@ -6925,6 +6931,7 @@ it("lets only its owner take a team out of the Marketplace, whether or not they 
   const session = {
     ...relaySession.session,
     viewer: mine,
+    scope: relayPartition("https://relay.example", mine),
     read: async ([filter]: readonly { authors?: readonly string[] }[]) =>
       events.filter(({ pubkey }) => filter?.authors?.includes(pubkey) ?? true),
     outbox: {
@@ -6950,6 +6957,7 @@ it("lets only its owner take a team out of the Marketplace, whether or not they 
     snapshot: () => snapshot,
   } as unknown as RelayData;
   const remove = { name: "Remove from Marketplace" };
+  const record = vi.spyOn(view.agents, "recordTeamListing");
   try {
     view.rerender(<AgentsPage agents={view.agents} relay={relay} />);
     await user.click(screen.getByRole("tab", { name: "Marketplace" }));
@@ -6964,6 +6972,7 @@ it("lets only its owner take a team out of the Marketplace, whether or not they 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "The relay is busy.",
     );
+    expect(record).not.toHaveBeenCalled();
     refuse = false;
     await user.click(within(dialog).getByRole("button", { name: "Try again" }));
     await vi.waitFor(() =>
@@ -6972,6 +6981,11 @@ it("lets only its owner take a team out of the Marketplace, whether or not they 
       ).not.toBeInTheDocument(),
     );
     expect(screen.queryByRole("button", remove)).not.toBeInTheDocument();
+    // Left on record, it could stop the team being deleted while offline.
+    expect(record).toHaveBeenCalledExactlyOnceWith(
+      { community: "https://relay.example", owner: mine, d: "crew" },
+      false,
+    );
     expect(screen.getByRole("button", { name: "Their crew" })).toBeVisible();
     expect(screen.getByRole("tab", { name: "Marketplace" })).toHaveFocus();
   } finally {
