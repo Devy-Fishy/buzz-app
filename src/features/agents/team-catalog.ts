@@ -3,13 +3,14 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import type { EventData } from "../relay/events";
-import { catalogBody, checkText } from "./agent-share";
+import { catalogBody, checkText, type ListingAddress } from "./agent-share";
 import {
   bytes,
   MAX_CONTENT_BYTES,
   TEAM_CATALOG_KIND,
 } from "./catalog-envelope";
-import type { Agent } from "./service";
+import { importedTeamId } from "./config-channels";
+import type { Agent, Team } from "./service";
 import { catalogAgent, sharedHeads } from "./shared-agents";
 import { readTeam, type SharedTeam } from "./team-share";
 
@@ -26,6 +27,26 @@ export type SharedTeamListing = Readonly<{
   owner: string;
   team: SharedTeam;
 }>;
+
+/** Where `team` is listed in `community`. A team still saved only on this
+ * device is listed under the id it gets if it moves there, so its owner finds
+ * the same listing afterwards. */
+export const teamListingAddress = async (
+  team: Pick<Team, "id" | "revision">,
+  owner: string,
+  community: string,
+): Promise<ListingAddress> => ({
+  kind: TEAM_CATALOG_KIND,
+  owner,
+  d: team.revision
+    ? team.id
+    : await importedTeamId({
+        owner,
+        community,
+        source: "local-team",
+        sourceId: team.id,
+      }),
+});
 
 /** Tells a listing's agents apart without disclosing which agent each is. */
 const memberKey = (pubkey: string) =>

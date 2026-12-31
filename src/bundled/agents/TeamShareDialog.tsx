@@ -1,14 +1,25 @@
-// Share a team: send or export a copy of it with its agents.
+// Share a team with its agents: send or export a copy, or list it in its
+// community's Marketplace.
+import { useEffect, useState } from "react";
+import type { ListingAddress } from "../../features/agents/agent-share";
 import { agentCardColor } from "../../features/agents/agent-card-color";
 import { useAgents } from "../../features/agents/react";
 import type { Agent, Agents, Team } from "../../features/agents/service";
 import { drawTeamCard } from "../../features/agents/share-card";
 import {
+  type SharedTeamListing,
+  sharedTeams,
+  teamListingAddress,
+  teamListingContent,
+} from "../../features/agents/team-catalog";
+import {
   shareableTeam,
   teamSnapshotJson,
   teamSnapshotPng,
 } from "../../features/agents/team-share";
+import { splitPartition } from "../../features/relay/partition";
 import type { RelaySession } from "../../features/relay/session";
+import { useMarketplaceListing } from "./MarketplaceListing";
 import { type CardArt, loadPicture, message, ShareDialog } from "./ShareDialog";
 
 /** The team's card as PNG bytes. As on an agent's card, pictures that keep it
@@ -47,11 +58,14 @@ export function TeamShareDialog({
   team,
   agents,
   session,
+  onViewListing,
   onClose,
 }: {
   team: Team;
   agents: Agents;
   session: RelaySession;
+  /** Opens the team as the Marketplace lists it. */
+  onViewListing?: ((listing: SharedTeamListing) => void) | undefined;
   onClose(): void;
 }) {
   const { snapshot, types } = useAgents(agents);
@@ -87,6 +101,41 @@ export function TeamShareDialog({
   const copy = shared?.agents.length ? shared.team : undefined;
   const included = shared?.agents ?? [];
   const left = [...(shared?.left ?? []), ...unready];
+  const [address, setAddress] = useState<ListingAddress>();
+  useEffect(() => {
+    const { viewer, communityOrigin } = splitPartition(session.scope) ?? {};
+    if (!viewer || !communityOrigin) return;
+    let live = true;
+    void teamListingAddress(team, viewer, communityOrigin).then(
+      (found) => live && setAddress(found),
+    );
+    return () => {
+      live = false;
+    };
+  }, [team, session]);
+  // A listing holds less than a file, so a team can be too big for one alone.
+  let content: string | undefined;
+  let unlistable = "";
+  try {
+    content = copy && teamListingContent(copy, included);
+  } catch (reason) {
+    unlistable = message(reason);
+  }
+  const listing = useMarketplaceListing({
+    session,
+    name: team.name,
+    address,
+    content,
+    refused: unlistable,
+    note: "Anyone in this community can read every agent’s instructions and add a copy. Memories and chats stay with you.",
+    onView:
+      onViewListing &&
+      ((head) => {
+        const [listed] = sharedTeams([head]);
+        if (listed) onViewListing(listed);
+      }),
+    onClose,
+  });
   return (
     <ShareDialog
       noun="team"
@@ -104,30 +153,33 @@ export function TeamShareDialog({
       art={() => cardArt(team, included, session)}
       refused={refused}
       session={session}
+      done={listing.done}
       onClose={onClose}
     >
-      {() => (
-        <div className="grid gap-1 text-body-sm text-secondary">
-          {included.length > 0 && (
-            <p className="m-0">
-              Includes {included.map((agent) => agent.name).join(", ")}.
-              Memories and chats stay with you.
-            </p>
-          )}
-          {left.map(({ name, reason }, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: agents may share names; order is stable.
-            <p key={index} className="m-0 text-warning">
-              {name} is left out. {reason}
-            </p>
-          ))}
-          {missing > 0 && (
-            <p className="m-0 text-warning">
-              {missing === 1
-                ? "1 agent isn’t set up in this community, so it’s left out."
-                : `${missing} agents aren’t set up in this community, so they’re left out.`}
-            </p>
-          )}
-        </div>
+      {(busy) => (
+        <>
+          {listing.controls(busy)}
+          <div className="grid gap-1 text-body-sm text-secondary">
+            {included.length > 0 && (
+              <p className="m-0">
+                Includes {included.map((agent) => agent.name).join(", ")}.
+              </p>
+            )}
+            {left.map(({ name, reason }, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: agents may share names; order is stable.
+              <p key={index} className="m-0 text-warning">
+                {name} is left out. {reason}
+              </p>
+            ))}
+            {missing > 0 && (
+              <p className="m-0 text-warning">
+                {missing === 1
+                  ? "1 agent isn’t set up in this community, so it’s left out."
+                  : `${missing} agents aren’t set up in this community, so they’re left out.`}
+              </p>
+            )}
+          </div>
+        </>
       )}
     </ShareDialog>
   );

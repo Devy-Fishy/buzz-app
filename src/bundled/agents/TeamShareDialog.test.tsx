@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import type {
@@ -10,7 +10,10 @@ import type {
   Team,
 } from "../../features/agents/service";
 import { readTeamSnapshot } from "../../features/agents/team-share";
+import { relayPartition } from "../../features/relay/partition";
 import type { RelaySession } from "../../features/relay/session";
+import type { EventData } from "../../features/relay/events";
+import { teamListingAddress } from "../../features/agents/team-catalog";
 import { ToastProvider } from "../../shared/design-system/ui/Toast";
 import { TeamShareDialog } from "./TeamShareDialog";
 
@@ -24,6 +27,7 @@ URL.createObjectURL ??= () => "blob:team";
 URL.revokeObjectURL ??= () => {};
 
 const viewer = "f".repeat(64);
+const community = "https://relay.example";
 const agent = (
   name: string,
   n: number,
@@ -51,6 +55,7 @@ const echo = {
 } as unknown as RegisteredAgentType;
 
 function share(saved: Agent[], change: Partial<Team> = {}) {
+  let head: EventData | undefined;
   const snapshot = { agents: saved };
   const types = [echo];
   const agents = {
@@ -72,10 +77,24 @@ function share(saved: Agent[], change: Partial<Team> = {}) {
   };
   const session = {
     viewer,
-    scope: `https://relay.example ${viewer}`,
+    scope: relayPartition(community, viewer),
+    read: async () => (head ? [head] : []),
     outbox: {
+      supports: () => true,
       ready: async () => {},
-      snapshot: () => [],
+      // The relay accepts each listing at once.
+      send: (event: Pick<EventData, "kind" | "content" | "tags">) => {
+        head = {
+          ...event,
+          id: "1".repeat(64),
+          pubkey: viewer,
+          created_at: (head?.created_at ?? 0) + 1,
+        };
+        return head.id;
+      },
+      snapshot: () => (head ? [{ event: head, delivery: "accepted" }] : []),
+      subscribe: () => () => {},
+      dismiss: async () => {},
       acknowledge: async () => {},
     },
     attachments: { upload },
@@ -96,16 +115,27 @@ function share(saved: Agent[], change: Partial<Team> = {}) {
     members: saved.map(({ pubkey }) => pubkey),
     ...change,
   };
-  render(
+  const onClose = vi.fn();
+  const onViewListing = vi.fn();
+  const dialog = (shown: Team) => (
     <TeamShareDialog
-      team={team}
+      team={shown}
       agents={agents}
       session={session}
-      onClose={() => {}}
-    />,
-    { wrapper: ToastProvider },
+      onViewListing={onViewListing}
+      onClose={onClose}
+    />
   );
-  return { upload, send };
+  const view = render(dialog(team), { wrapper: ToastProvider });
+  return {
+    upload,
+    send,
+    team,
+    onClose,
+    onViewListing,
+    head: () => head,
+    edit: (next: Partial<Team>) => view.rerender(dialog({ ...team, ...next })),
+  };
 }
 const channel = () => screen.findByRole("button", { name: /design/ });
 
@@ -195,4 +225,69 @@ it.each([
     screen.getByRole("button", { name: "Export Night Shift as a team card" }),
   ).toBeDisabled();
   expect(await channel()).toBeDisabled();
+});
+
+const toggle = async (name: string) => {
+  const found = await screen.findByRole("switch", { name });
+  await vi.waitFor(() =>
+    expect(found).not.toHaveAttribute("aria-disabled", "true"),
+  );
+  return found;
+};
+
+it("publishes the team on Done, updates it once edited, and removes it", async () => {
+  const user = userEvent.setup();
+  const { team, head, edit, onClose, onViewListing } = share([agent("Ada", 1)]);
+  // Publishing shows what only the owner could read before.
+  expect(
+    await screen.findByText(/can read every agent’s instructions/),
+  ).toBeInTheDocument();
+  await user.click(await toggle("Publish to Marketplace"));
+  expect(head()).toBeUndefined();
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  // A toast captures the pointer, which jsdom lacks; click it directly.
+  fireEvent.click(await screen.findByRole("button", { name: "View" }));
+  expect(onClose).toHaveBeenCalledOnce();
+  const { d } = await teamListingAddress(team, viewer, community);
+  expect(onViewListing).toHaveBeenCalledWith({
+    id: `${viewer}:${d}`,
+    owner: viewer,
+    team: expect.objectContaining({
+      name: "Night Shift",
+      members: [expect.objectContaining({ instructions: "Ada reviews." })],
+    }),
+  });
+
+  edit({ instructions: "Ada still leads." });
+  await user.click(
+    await screen.findByRole("button", { name: "Update Marketplace" }),
+  );
+  await vi.waitFor(() => expect(head()?.content).toContain("Ada still leads."));
+  await vi.waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "Update Marketplace" }),
+    ).toBeNull(),
+  );
+
+  await user.click(await toggle("Published to Marketplace"));
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  await vi.waitFor(() => expect(head()?.tags).toEqual([["d", d]]));
+});
+
+it("can't list a team too big for a listing, and still sends and exports it", async () => {
+  share([
+    agent("Ada", 1, { config: { instructions: "x".repeat(16 * 1024 + 1) } }),
+  ]);
+  expect(
+    await screen.findByText(
+      "Ada’s instructions are too long for the Marketplace.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("switch", { name: "Publish to Marketplace" }),
+  ).toHaveAttribute("aria-disabled", "true");
+  expect(
+    screen.getByRole("button", { name: "Export Night Shift as a team card" }),
+  ).toBeEnabled();
+  expect(await channel()).toBeEnabled();
 });

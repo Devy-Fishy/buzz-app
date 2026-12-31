@@ -6,7 +6,11 @@ import { animatedAvatar, avatarSource } from "../../shared/avatar-source";
 import { cleanPng, pngChunks } from "../messages/image-metadata";
 import { newer, type EventData } from "../relay/events";
 import type { RelaySession } from "../relay/session";
-import { AGENT_CATALOG_KIND, object } from "./catalog-envelope";
+import {
+  AGENT_CATALOG_KIND,
+  object,
+  type TEAM_CATALOG_KIND,
+} from "./catalog-envelope";
 import { delivered } from "./relay-removal";
 import { sharedModel, sharedRoute } from "./synced-route";
 import type { Agent, RegisteredAgentType } from "./service";
@@ -185,20 +189,29 @@ export function catalogBody(definition: SharedDefinition) {
 export const catalogContent = (definition: SharedDefinition) =>
   JSON.stringify(catalogBody(definition));
 
-/** The owner's newest catalog head for the agent, which is addressed by its
- * pubkey. The relay shows an author their own unshared heads. */
+/** Where a listing lives in its owner's catalog: an agent's `d` is its
+ * pubkey, and a team's from `teamListingAddress`. */
+export type ListingAddress = Readonly<{
+  kind: typeof AGENT_CATALOG_KIND | typeof TEAM_CATALOG_KIND;
+  owner: string;
+  d: string;
+}>;
+export const agentListing = (owner: string, pubkey: string) =>
+  ({ kind: AGENT_CATALOG_KIND, owner, d: pubkey }) satisfies ListingAddress;
+
+/** The owner's newest catalog head at the address. The relay shows an author
+ * their own unshared heads. */
 export async function catalogHead(
   session: Pick<RelaySession, "read">,
-  owner: string,
-  pubkey: string,
+  { kind, owner, d }: ListingAddress,
   signal: AbortSignal,
 ): Promise<EventData | undefined> {
   const events = await session.read(
     [
       {
-        kinds: [AGENT_CATALOG_KIND],
+        kinds: [kind],
         authors: [owner],
-        "#d": [pubkey],
+        "#d": [d],
         limit: 10,
         consistency: "strong",
       },
@@ -218,22 +231,22 @@ export const isShared = (head: EventData | undefined) =>
  * author. */
 export async function publishShare(
   session: Pick<RelaySession, "outbox">,
-  pubkey: string,
+  { kind, d }: ListingAddress,
   content: string,
   shared: boolean,
   head: EventData | undefined,
   signal: AbortSignal,
 ): Promise<EventData> {
   const outbox = session.outbox;
-  if (!outbox?.supports(AGENT_CATALOG_KIND))
+  if (!outbox?.supports(kind))
     throw new Error("This community cannot update catalog sharing.");
   await outbox.ready();
   signal.throwIfAborted();
   const id = outbox.send(
     {
-      kind: AGENT_CATALOG_KIND,
+      kind,
       content,
-      tags: [["d", pubkey], ...(shared ? [["shared", "true"]] : [])],
+      tags: [["d", d], ...(shared ? [["shared", "true"]] : [])],
       ...(head && { supersedes: head.created_at }),
     },
     undefined,
@@ -246,19 +259,18 @@ export async function publishShare(
   return sent;
 }
 
-/** Takes a deleted agent's catalog share down: a shared head is replaced
+/** Takes a deleted agent's or team's catalog share down: a shared head is replaced
  * by its content without the tag, which supersedes it whatever its clock, and
  * this settles once a fresh read no longer finds it shared. */
 export async function unshare(
   session: Pick<RelaySession, "read" | "outbox">,
-  owner: string,
-  pubkey: string,
+  address: ListingAddress,
   signal: AbortSignal,
 ) {
-  const head = await catalogHead(session, owner, pubkey, signal);
+  const head = await catalogHead(session, address, signal);
   if (!head || !isShared(head)) return;
-  await publishShare(session, pubkey, head.content, false, head, signal);
-  if (isShared(await catalogHead(session, owner, pubkey, signal)))
+  await publishShare(session, address, head.content, false, head, signal);
+  if (isShared(await catalogHead(session, address, signal)))
     throw new Error("Its catalog share is still listed. Try again.");
 }
 

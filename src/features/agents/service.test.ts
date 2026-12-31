@@ -296,7 +296,10 @@ vi.mock("./relay-removal", async (actual) => ({
   deleteAgentRecord: records.remove,
   removeRelayAgent: records.removeAgent,
 }));
-vi.mock("./agent-share", () => ({ unshare: records.unshare }));
+vi.mock("./agent-share", async (actual) => ({
+  ...(await actual<typeof import("./agent-share")>()),
+  unshare: records.unshare,
+}));
 
 const unfinishedDelete = (detail?: string) =>
   `Couldn't finish deleting Echo; it's stopped, but may still appear in some channels.${detail ? ` ${detail}` : ""} Try again.`;
@@ -36671,6 +36674,81 @@ describe("synced teams", () => {
       // Deleting the local copy leaves the relay's alone.
       await f.service.removeTeam("local-1");
       expect(channels.removeTeam).not.toHaveBeenCalled();
+    });
+
+    it("takes a team's Marketplace listings down before Delete, or keeps the team", async () => {
+      const t = await local([{ ...mine, members: [alder, birch] }]);
+      const f = await setup({
+        identities: [here(alder), here(birch, "wss://other.example.test")],
+        storage: t.storage,
+      });
+      await vi.waitFor(() =>
+        expect(f.service.teamSync("local-1")).toEqual({ local: "communities" }),
+      );
+      const kept = () => expect(f.storage.get(teamsKey)).toContain("Mine");
+      records.unshare.mockRejectedValueOnce(new Error("still listed"));
+      await expect(f.service.removeTeam("local-1")).rejects.toThrow(
+        "still listed",
+      );
+      kept();
+      // A community it may be listed in can't be asked.
+      f.second.connect(false);
+      await expect(f.service.removeTeam("local-1")).rejects.toThrow(
+        "Connect to other.example.test to delete this team",
+      );
+      kept();
+      f.second.connect(true);
+      records.unshare.mockClear();
+      await f.service.removeTeam("local-1");
+      expect(f.storage.get(teamsKey)).not.toContain("Mine");
+      // In each community, under the id it has if it moves there.
+      expect(records.unshare.mock.calls.map(([, address]) => address)).toEqual(
+        expect.arrayContaining([
+          { kind: 30178, owner: viewer, d: await movedId() },
+          {
+            kind: 30178,
+            owner: viewer,
+            d: await importedTeamId({
+              owner: viewer,
+              community: f.second.origin,
+              source: "local-team",
+              sourceId: "local-1",
+            }),
+          },
+        ]),
+      );
+    });
+
+    it("keeps a moved team's listing where it moves, and takes down any elsewhere first", async () => {
+      const t = await local([{ ...mine, members: [alder] }], ["local-1"]);
+      const channels = teamChannels();
+      records.unshare.mockRejectedValue(new Error("still listed"));
+      const f = await setup({
+        identities: [here(alder), here(birch, "wss://other.example.test")],
+        storage: t.storage,
+      });
+      t.confirm(channels.stores.get(home));
+      f.recover();
+      await vi.waitFor(() => expect(records.unshare).toHaveBeenCalled());
+      await settle();
+      // Its id here is all that finds the listing left there.
+      expect(f.storage.get(teamsKey)).toContain("Mine");
+      records.unshare.mockReset().mockResolvedValue(undefined);
+      f.recover();
+      await vi.waitFor(() =>
+        expect(f.storage.get(teamsKey)).not.toContain("Mine"),
+      );
+      expect(
+        records.unshare.mock.calls.map(([, address]) => address.d),
+      ).not.toContain(await movedId());
+      // Deleted later, it is found under the id it moved to.
+      await f.service.removeTeam(await movedId());
+      expect(records.unshare).toHaveBeenCalledWith(
+        expect.anything(),
+        { kind: 30178, owner: viewer, d: await movedId() },
+        expect.anything(),
+      );
+      expect(channels.removeTeam).toHaveBeenCalledWith(await movedId());
     });
 
     it("moves no team while it is held, and moves it once released", async () => {

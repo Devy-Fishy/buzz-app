@@ -222,7 +222,8 @@ import { channelTemplates, templateAgents } from "../channel-templates/local";
 import { moveHome, TeamMoves, type SyncState } from "./team-migration";
 import { NoTeamChannel, teamResultOf } from "./team-ops";
 import type { LocalAgentsSnapshot } from "./local";
-import { unshare } from "./agent-share";
+import { agentListing, unshare } from "./agent-share";
+import { teamListingAddress } from "./team-catalog";
 import {
   deleteAgentRecord,
   publishAgentRecord,
@@ -7389,7 +7390,11 @@ export class AgentsService extends Service implements Agents {
             : undefined,
         );
         unchecked?.push(...skipped);
-        await unshare(binding.session, binding.viewer, pubkey, signal);
+        await unshare(
+          binding.session,
+          agentListing(binding.viewer, pubkey),
+          signal,
+        );
         await deleteAgentRecord(
           binding.session,
           binding.viewer,
@@ -7874,7 +7879,11 @@ export class AgentsService extends Service implements Agents {
     const { pubkey } = agent;
     const { signal } = binding.controller;
     // Before its record goes, so a failure leaves it listed to Delete again.
-    await unshare(binding.session, binding.viewer, pubkey, signal);
+    await unshare(
+      binding.session,
+      agentListing(binding.viewer, pubkey),
+      signal,
+    );
     // An unfinished one may have published its profile before setup failed.
     await removeRelayAgent(
       binding.session,
@@ -8025,12 +8034,15 @@ export class AgentsService extends Service implements Agents {
         throw new Error(
           `Connect to ${hostOf({ relay: synced.community })} to delete this team`,
         );
+      await this.unlistTeam(synced.team);
       return config.removeTeam(id);
     }
     if (this.moving.has(id)) throw new Error(MOVING);
     // Held as moving until Delete settles, so no retry starts meanwhile.
     this.moving.add(id);
     try {
+      const local = this.teamList.find((team) => team.id === id);
+      if (local) await this.unlistTeam(local);
       // A copy this device's move created goes too. Without that proof the
       // relay team may be another app's, so it stays.
       const move = this.teamMoves.get(id);
@@ -8056,6 +8068,37 @@ export class AgentsService extends Service implements Agents {
       this.moving.delete(id);
       this.unheld.delete(id);
     }
+  }
+
+  /** Takes a team's Marketplace listings down before it goes, as nothing
+   * lists it to unpublish from after. It may be listed in any community it
+   * was shown in, so one its members are in must be connected, except while
+   * it is `movingTo` the one that has them all, where its listing stays. */
+  private async unlistTeam(team: Team, movingTo?: string) {
+    const homes = new Set(team.members.flatMap((p) => this.homesOf(p)));
+    await Promise.all(
+      [...this.bound].map(async ([origin, { binding }]) => {
+        if (origin === movingTo) return;
+        if (!binding) {
+          if (!homes.has(origin)) return;
+          throw new Error(
+            `Connect to ${hostOf({ relay: origin })} to delete this team`,
+          );
+        }
+        await unshare(
+          binding.session,
+          await teamListingAddress(team, binding.viewer, origin),
+          AbortSignal.any([
+            binding.controller.signal,
+            AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
+          ]),
+        ).catch((error: unknown) => {
+          throw new Error(
+            `Couldn't check its Marketplace listing in ${hostOf({ relay: origin })}: ${message(error).replace(/\.$/, "")}. Try again.`,
+          );
+        });
+      }),
+    );
   }
 
   /** The communities where `pubkey` is one of the owner's agents a team
@@ -8169,6 +8212,8 @@ export class AgentsService extends Service implements Agents {
             { base: { head: copy.revision, members: copy.members } },
           );
         }
+        // Listed elsewhere, it was under an id only the local copy gives.
+        await this.unlistTeam(local, origin);
         // A draft begun meanwhile keeps the team here; its release moves it.
         if (this.held.has(localId)) {
           await journal();
